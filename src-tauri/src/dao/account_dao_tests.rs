@@ -74,7 +74,7 @@ async fn super_priority_overrides_cost_and_score_but_preserves_normal_monitor_co
         "openai",
         Some("openai"),
         "gpt-test",
-        5,
+        4,
         0.8,
         true,
     )
@@ -92,7 +92,7 @@ async fn super_priority_overrides_cost_and_score_but_preserves_normal_monitor_co
         ordinary.id
     );
 
-    // 失败扣分仍走原逻辑，4 分回退；成功恢复到 5 后自动重新生效。
+    // 失败扣分仍走原逻辑，3 分回退；成功恢复到 4 后自动重新生效。
     account_service::record_failure(
         &pool,
         &preferred.id,
@@ -133,6 +133,121 @@ async fn super_priority_overrides_cost_and_score_but_preserves_normal_monitor_co
     assert_eq!(
         selected(&pool, Some("gpt-test"), "openai").await,
         preferred.id
+    );
+}
+
+#[tokio::test]
+async fn multiple_super_priorities_use_existing_sort_order_and_fall_back_when_ineligible() {
+    let pool = pool().await;
+    let ordinary = account(
+        &pool,
+        "ordinary",
+        "openai",
+        Some("openai"),
+        "gpt-test",
+        9,
+        0.1,
+        false,
+    )
+    .await;
+    let high = account(
+        &pool,
+        "high",
+        "openai",
+        Some("openai"),
+        "gpt-test",
+        6,
+        0.8,
+        true,
+    )
+    .await;
+    let cheap = account(
+        &pool,
+        "cheap",
+        "openai",
+        Some("openai"),
+        "gpt-test",
+        4,
+        0.2,
+        true,
+    )
+    .await;
+    let backup = account(
+        &pool,
+        "backup",
+        "openai",
+        Some("openai"),
+        "gpt-test",
+        4,
+        0.3,
+        true,
+    )
+    .await;
+
+    // 超级优先组先按优先级选，同分时仍优先选择低倍率账号。
+    assert_eq!(selected(&pool, Some("gpt-test"), "openai").await, high.id);
+    save_priority(&pool, &high.id, 4).await.unwrap();
+    assert_eq!(selected(&pool, Some("gpt-test"), "openai").await, cheap.id);
+    save_priority(&pool, &cheap.id, 3).await.unwrap();
+    assert_eq!(selected(&pool, Some("gpt-test"), "openai").await, backup.id);
+    save_priority(&pool, &backup.id, 3).await.unwrap();
+    assert_eq!(selected(&pool, Some("gpt-test"), "openai").await, high.id);
+    save_priority(&pool, &high.id, 3).await.unwrap();
+    assert_eq!(
+        selected(&pool, Some("gpt-test"), "openai").await,
+        ordinary.id
+    );
+
+    // 标记保留；恢复到 4 分后生效，禁用后回退到普通候选。
+    save_priority(&pool, &cheap.id, 4).await.unwrap();
+    assert_eq!(selected(&pool, Some("gpt-test"), "openai").await, cheap.id);
+    set_status(&pool, &cheap.id, "disabled", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        selected(&pool, Some("gpt-test"), "openai").await,
+        ordinary.id
+    );
+    for id in [&high.id, &cheap.id, &backup.id] {
+        assert!(get(&pool, id).await.unwrap().unwrap().super_priority);
+    }
+}
+
+#[tokio::test]
+async fn multiple_super_priorities_preserve_explicit_model_preference() {
+    let pool = pool().await;
+    let explicit = account(
+        &pool,
+        "explicit",
+        "openai",
+        Some("openai"),
+        "gpt-test",
+        4,
+        0.8,
+        true,
+    )
+    .await;
+    let wildcard = account(
+        &pool,
+        "wildcard",
+        "openai",
+        Some("openai"),
+        "gpt-test",
+        9,
+        0.1,
+        true,
+    )
+    .await;
+    account_service::update(
+        &pool,
+        wildcard,
+        serde_json::from_value(json!({"supported_models":[]})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        selected(&pool, Some("gpt-test"), "openai").await,
+        explicit.id
     );
 }
 
@@ -212,7 +327,7 @@ async fn respects_provider_protocol_model_and_unknown_model_fallback() {
 }
 
 #[tokio::test]
-async fn create_update_and_toggle_enforce_scope_and_preserve_metadata() {
+async fn create_update_and_toggle_preserve_other_super_priorities_and_metadata() {
     let pool = pool().await;
     let a = account(
         &pool,
@@ -236,7 +351,17 @@ async fn create_update_and_toggle_enforce_scope_and_preserve_metadata() {
         true,
     )
     .await;
-    assert!(!get(&pool, &a.id).await.unwrap().unwrap().super_priority);
+    assert!(get(&pool, &a.id).await.unwrap().unwrap().super_priority);
+    assert!(get(&pool, &b.id).await.unwrap().unwrap().super_priority);
+    let b = account_service::update(
+        &pool,
+        b,
+        serde_json::from_value(json!({"notes":"keep both enabled"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(b.super_priority);
+    assert!(get(&pool, &a.id).await.unwrap().unwrap().super_priority);
     let deepseek = account(
         &pool,
         "ds",
@@ -278,7 +403,7 @@ async fn create_update_and_toggle_enforce_scope_and_preserve_metadata() {
     .await
     .unwrap();
     assert!(
-        !get(&pool, &deepseek.id)
+        get(&pool, &deepseek.id)
             .await
             .unwrap()
             .unwrap()
@@ -309,7 +434,7 @@ async fn create_update_and_toggle_enforce_scope_and_preserve_metadata() {
     .await
     .unwrap();
     assert!(
-        !get(&pool, &anthropic.id)
+        get(&pool, &anthropic.id)
             .await
             .unwrap()
             .unwrap()
@@ -349,10 +474,38 @@ async fn create_update_and_toggle_enforce_scope_and_preserve_metadata() {
     assert!(get(&pool, &a.id).await.unwrap().unwrap().super_priority);
     set_super_priority(&pool, &a.id, false).await.unwrap();
     assert!(!get(&pool, &a.id).await.unwrap().unwrap().super_priority);
+    assert!(
+        get(&pool, &deepseek.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .super_priority
+    );
+    assert!(
+        get(&pool, &anthropic.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .super_priority
+    );
+    assert!(
+        get(&pool, &compatible.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .super_priority
+    );
     let invalid = serde_json::from_value(json!({"provider":"", "super_priority":true})).unwrap();
     assert!(account_service::update(&pool, a.clone(), invalid)
         .await
         .is_err());
+    let invalid = serde_json::from_value(json!({
+        "name":"missing provider", "type":"openai", "super_priority":true,
+        "base_url":"https://example.invalid", "api_key":"fake-test-key",
+        "priority":4, "multiplier":0.2
+    }))
+    .unwrap();
+    assert!(account_service::create(&pool, invalid).await.is_err());
     assert_eq!(
         get(&pool, &a.id).await.unwrap().unwrap().provider,
         a.provider
@@ -407,7 +560,7 @@ async fn migration_backfills_only_unambiguous_complete_model_lists() {
 }
 
 #[tokio::test]
-async fn concurrent_enables_are_serialized_without_unique_constraint() {
+async fn concurrent_enables_preserve_multiple_super_priorities_after_reopen() {
     let folder = std::env::temp_dir().join(format!("aimux-super-test-{}", Uuid::new_v4()));
     tokio::fs::create_dir(&folder).await.unwrap();
     let path = folder.join("test.db");
@@ -442,14 +595,14 @@ async fn concurrent_enables_are_serialized_without_unique_constraint() {
     first.unwrap();
     second.unwrap();
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts WHERE type='openai' AND provider='openai' AND super_priority=1").fetch_one(&pool).await.unwrap();
-    assert_eq!(count, 1);
+    assert_eq!(count, 2);
     pool.close().await;
     let reopened = crate::database::connect(&path).await.unwrap();
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts WHERE super_priority=1")
         .fetch_one(&reopened)
         .await
         .unwrap();
-    assert_eq!(count, 1);
+    assert_eq!(count, 2);
     reopened.close().await;
     tokio::fs::remove_dir_all(folder).await.unwrap();
 }

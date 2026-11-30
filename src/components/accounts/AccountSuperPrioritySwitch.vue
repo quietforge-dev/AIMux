@@ -10,7 +10,7 @@
       />
     </span>
   </el-tooltip>
-  <el-tag v-if="enabled && (priority < 5 || status !== 'active')" type="info" size="small">
+  <el-tag v-if="enabled && (priority <= 3 || status !== 'active')" type="info" size="small">
     暂未生效
   </el-tag>
 </template>
@@ -18,7 +18,7 @@
 <script lang="ts">
 import { ref } from 'vue';
 
-// Serialize replacement and refresh across every instance of this shared control.
+// Serialize changes and refresh across every instance of this shared control.
 const busy = ref(false);
 const savingId = ref<string>();
 </script>
@@ -41,8 +41,8 @@ const props = defineProps<{
 const hint = computed(() => {
   if (!props.provider) return '请先编辑账号并指定供应商';
   if (props.enabled && props.status !== 'active') return '账号已禁用，超级优先暂未生效';
-  if (props.enabled && props.priority < 5) return '优先级低于 5，恢复到 5 后自动生效';
-  return '同协议、同供应商仅保留一个；账号启用且优先级 ≥ 5 时优先调度匹配模型';
+  if (props.enabled && props.priority <= 3) return '优先级不大于 3，恢复到 4 后自动生效';
+  return '支持多个账号开启；同协议、同供应商的启用账号优先级 > 3 时，按现有排序优先调度匹配模型';
 });
 
 const change = async (enabled: boolean) => {
@@ -53,7 +53,7 @@ const change = async (enabled: boolean) => {
   try {
     if (enabled) {
       await ElMessageBox.confirm(
-        `将 ${accountName} 设为超级优先，会替换同协议、同供应商的原选择。优先级至少为 5 时生效。`,
+        `将 ${accountName} 加入超级优先账号，保留其他已开启账号。账号启用且优先级大于 3 时生效，同协议、同供应商内按现有排序选择匹配模型的账号。`,
         '超级优先',
         { type: 'warning' },
       );

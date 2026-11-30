@@ -63,12 +63,13 @@
         <el-col :span="12">
           <el-form-item label="超级优先">
             <el-switch v-model="form.super_priority" :disabled="!form.provider" />
-            <span class="scope-hint">优先级 ≥ 5 生效</span>
+            <span class="scope-hint">优先级 > 3 生效</span>
           </el-form-item>
         </el-col>
       </el-row>
       <div v-if="form.super_priority" class="scope-hint scope-description">
-        保存后替换同协议、同供应商的超级优先账号；优先级低于 5 时回到普通调度。
+        可开启多个超级优先账号；同协议、同供应商内按现有排序优先选择，优先级不大于 3
+        时回到普通调度。
       </div>
 
       <el-form-item label="上游地址" prop="base_url" required>
