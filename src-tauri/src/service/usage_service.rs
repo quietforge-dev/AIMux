@@ -1,3 +1,4 @@
+use super::account_metrics_service::AccountMetricsUpdater;
 use super::usage_metrics_service::UsageMetrics;
 use crate::{
     dao::usage_dao,
@@ -10,7 +11,11 @@ use sqlx::SqlitePool;
 
 /// Every new record (including non-stream responses and stream fallback writes)
 /// goes through the same finalization rules before persistence.
-pub async fn create(pool: &SqlitePool, mut record: UsageRecord) -> Result<(), AppError> {
+pub async fn create(
+    pool: &SqlitePool,
+    mut record: UsageRecord,
+    updater: &AccountMetricsUpdater,
+) -> Result<(), AppError> {
     let metrics = UsageMetrics::calculate(
         record.ended_at.as_deref(),
         record.success,
@@ -23,7 +28,13 @@ pub async fn create(pool: &SqlitePool, mut record: UsageRecord) -> Result<(), Ap
     );
     record.cache_rate = metrics.cache_rate;
     record.throughput = metrics.throughput;
-    usage_dao::create(pool, &record).await
+    usage_dao::create(pool, &record).await?;
+    if record.ended_at.as_deref().is_some_and(|v| !v.is_empty()) {
+        if let Some(account_id) = record.account_id.as_deref() {
+            updater.request(account_id).await;
+        }
+    }
+    Ok(())
 }
 
 pub async fn finish_stream(
@@ -37,6 +48,7 @@ pub async fn finish_stream(
     error_code: Option<&str>,
     error_message: Option<&str>,
     tokens: (Option<i64>, Option<i64>, Option<i64>, Option<i64>),
+    updater: &AccountMetricsUpdater,
 ) -> Result<(), AppError> {
     let metrics = UsageMetrics::calculate(
         Some(ended_at),
@@ -48,7 +60,7 @@ pub async fn finish_stream(
         Some(duration_ms),
         first_token_ms,
     );
-    usage_dao::finish_stream(
+    let account_id = usage_dao::finish_stream(
         pool,
         id,
         ended_at,
@@ -62,7 +74,12 @@ pub async fn finish_stream(
         metrics.cache_rate,
         metrics.throughput,
     )
-    .await
+    .await?;
+    // The final row (including failed streams) is committed before scheduling aggregation.
+    if let Some(account_id) = account_id.as_deref() {
+        updater.request(account_id).await;
+    }
+    Ok(())
 }
 
 pub async fn list(
@@ -137,12 +154,20 @@ async fn summary(
 pub async fn detail(pool: &SqlitePool, id: &str) -> Result<Option<UsageRecord>, AppError> {
     usage_dao::get(pool, id).await
 }
-pub async fn cleanup(pool: &SqlitePool, days: i64) -> Result<i64, AppError> {
+pub async fn cleanup(
+    pool: &SqlitePool,
+    days: i64,
+    updater: &AccountMetricsUpdater,
+) -> Result<i64, AppError> {
     if !matches!(days, 7 | 30 | 90) {
         return Err(AppError::BadRequest("清理天数只支持 7、30 或 90 天".into()));
     }
     super::daily_statistics_service::catch_up(pool, chrono::Local::now()).await?;
-    usage_dao::cleanup(pool, &utc_days_ago_string(days)).await
+    // Read IDs before deletion; a discovery failure must not delete records without a refresh.
+    let account_ids = crate::dao::account_metrics_dao::account_ids(pool).await?;
+    let deleted = usage_dao::cleanup(pool, &utc_days_ago_string(days)).await?;
+    updater.request_all(account_ids).await;
+    Ok(deleted)
 }
 
 #[cfg(test)]

@@ -2,7 +2,6 @@ use crate::{
     app_state::AppState,
     dao::{account_dao, monitor_dao},
     error::AppError,
-    service::monitor_service,
 };
 use axum::{
     extract::{Query, State},
@@ -24,7 +23,6 @@ async fn records(
 ) -> Result<Json<serde_json::Value>, AppError> {
     let (accounts, _) = account_dao::list(&s.pool, 0, 10000, None, Some("active"), None).await?;
     let ids = accounts.iter().map(|a| a.id.clone()).collect::<Vec<_>>();
-    let throughputs = monitor_service::recent_average_throughputs(&s.pool, &ids).await?;
     let settings = s.settings.read().await.clone();
     let rows = monitor_dao::list_grouped(
         &s.pool,
@@ -54,7 +52,9 @@ async fn records(
                 "priority": a.priority,
                 "model": a.test_default_model,
                 "monitor_average_duration_ms": a.monitor_average_duration_ms,
-                "recent_average_throughput": throughputs.get(&a.id),
+                "recent_200_avg_first_token_ms": a.recent_200_avg_first_token_ms,
+                "recent_200_avg_throughput": a.recent_200_avg_throughput,
+                "recent_200_request_count": a.recent_200_request_count,
                 "records": records
             })
         })

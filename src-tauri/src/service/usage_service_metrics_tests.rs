@@ -2,7 +2,7 @@ use super::*;
 use serde_json::json;
 
 #[tokio::test]
-async fn aggregates_stored_metrics_and_keeps_recent_cache_rate_weighted() {
+async fn account_snapshots_average_saved_metrics_without_recalculating() {
     let pool = pool().await;
     let account = crate::dao::account_dao::create(&pool, serde_json::from_value(json!({
         "name":"metrics", "type":"openai", "base_url":"https://example.invalid", "api_key":"fake-test-key"
@@ -14,7 +14,7 @@ async fn aggregates_stored_metrics_and_keeps_recent_cache_rate_weighted() {
         row.account_id = Some(account.id.clone());
         row.input_tokens = Some(input);
         row.cached_tokens = Some(cached);
-        create(&pool, row).await.unwrap();
+        create(&pool, row, &Default::default()).await.unwrap();
         // Make stored metrics deliberately different to catch any read-time recalculation.
         sqlx::query("UPDATE usage_records SET cache_rate=?,throughput=? WHERE id=?")
             .bind(rate)
@@ -24,22 +24,16 @@ async fn aggregates_stored_metrics_and_keeps_recent_cache_rate_weighted() {
             .await
             .unwrap();
     }
-    let rows = usage_dao::recent_average_throughputs(&pool, &[account.id.clone()], 20)
+    crate::dao::account_metrics_dao::refresh(&pool, &account.id)
         .await
         .unwrap();
-    assert_eq!(rows, vec![(account.id.clone(), Some(12.0))]);
-    let rows = usage_dao::recent_cache_rates_by_account(
-        &pool,
-        "2026-11-30T00:00:00Z",
-        "2026-12-01T00:00:00Z",
-        20,
-    )
-    .await
-    .unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0, account.id);
-    assert!((rows[0].1.unwrap() - 0.46).abs() < 1e-12);
-    assert_eq!(rows[0].2, 2);
+    let saved = crate::dao::account_dao::get(&pool, &account.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.recent_200_avg_throughput, Some(12.0));
+    assert!((saved.recent_200_avg_cache_rate.unwrap() - 0.3).abs() < 1e-12);
+    assert_eq!(saved.recent_200_request_count, 2);
 }
 
 async fn pool() -> SqlitePool {
@@ -67,17 +61,25 @@ fn record(id: &str, stream: bool, ended: Option<&str>, success: bool) -> UsageRe
 async fn persists_nonstream_stream_failures_and_reads_metrics_without_recalculating() {
     let pool = pool().await;
     let end = "2026-11-30T02:00:00Z";
-    create(&pool, record("nonstream", false, Some(end), true))
-        .await
-        .unwrap();
+    create(
+        &pool,
+        record("nonstream", false, Some(end), true),
+        &Default::default(),
+    )
+    .await
+    .unwrap();
     let saved = detail(&pool, "nonstream").await.unwrap().unwrap();
     assert_eq!(
         (saved.cache_rate, saved.throughput),
         (Some(0.85), Some(25.0))
     );
-    create(&pool, record("stream", true, None, false))
-        .await
-        .unwrap();
+    create(
+        &pool,
+        record("stream", true, None, false),
+        &Default::default(),
+    )
+    .await
+    .unwrap();
     let pending = detail(&pool, "stream").await.unwrap().unwrap();
     assert_eq!((pending.cache_rate, pending.throughput), (None, None));
     finish_stream(
@@ -91,6 +93,7 @@ async fn persists_nonstream_stream_failures_and_reads_metrics_without_recalculat
         None,
         None,
         (Some(100), Some(100), Some(200), Some(85)),
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -110,6 +113,7 @@ async fn persists_nonstream_stream_failures_and_reads_metrics_without_recalculat
         Some("stream_read_error"),
         None,
         (Some(100), Some(100), Some(200), Some(85)),
+        &Default::default(),
     )
     .await
     .unwrap();
@@ -142,9 +146,13 @@ async fn persists_nonstream_stream_failures_and_reads_metrics_without_recalculat
 #[tokio::test]
 async fn restart_failure_clears_metrics_and_missing_stream_cannot_be_finished() {
     let pool = pool().await;
-    create(&pool, record("pending", true, None, true))
-        .await
-        .unwrap();
+    create(
+        &pool,
+        record("pending", true, None, true),
+        &Default::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         usage_dao::fail_unfinished_streams(&pool, "2026-11-30T02:00:00Z")
             .await
@@ -164,7 +172,8 @@ async fn restart_failure_clears_metrics_and_missing_stream_cannot_be_finished() 
         Some(200),
         None,
         None,
-        (None, None, None, None)
+        (None, None, None, None),
+        &Default::default()
     )
     .await
     .is_err());

@@ -151,19 +151,19 @@
         <template #default="{ row }">{{ formatTime(latest(row.records)?.checked_at) }}</template>
       </el-table-column>
       <el-table-column
-        column-key="recentAverageThroughput"
-        label="近20次平均吞吐量"
-        :width="columnWidth('recentAverageThroughput', 155)"
+        column-key="recent_200_avg_throughput"
+        label="近200次平均吞吐量"
+        :width="columnWidth('recent_200_avg_throughput', 175)"
       >
         <template #header>
           <el-tooltip
-            content="读取账号最近最多20条有效真实请求已保存的吞吐量，求算术平均；流式扣除首字耗时，缺少首字耗时或非流式时使用总耗时，统一在请求结束时计算。不足20条按实际条数计算，无有效记录显示 -"
+            content="读取账号最近200条已结束真实请求窗口内，成功请求有效吞吐量的算术平均。不足200条按实际条数统计，无有效样本显示 -；不含监控探测。"
           >
-            <span>近20次平均吞吐量</span>
+            <span>近200次平均吞吐量</span>
           </el-tooltip>
         </template>
         <template #default="{ row }">
-          {{ formatThroughputValue(row.recent_average_throughput) }}
+          {{ formatThroughputValue(row.recent_200_avg_throughput) }}
         </template>
       </el-table-column>
       <el-table-column
@@ -173,16 +173,16 @@
       >
         <template #header>
           <el-tooltip
-            content="按最近 30 条成功检测计算，新检测耗时为流式首字耗时；历史记录保留原口径，不受展示次数影响"
+            content="账号最近200条已结束真实请求窗口内，成功流式请求的有效首字耗时算术平均；不含监控探测，非流式不使用总耗时代替，无有效样本显示 -。仅修改展示，不改变调度。"
           >
             <span>平均耗时</span>
           </el-tooltip>
         </template>
         <template #default="{ row }">
           <span
-            :class="(row.monitor_average_duration_ms ?? 0) > SLOW_THRESHOLD ? 'warning-text' : ''"
+            :class="(row.recent_200_avg_first_token_ms ?? 0) > SLOW_THRESHOLD ? 'warning-text' : ''"
           >
-            {{ avgText(row.monitor_average_duration_ms) }}
+            {{ avgText(row.recent_200_avg_first_token_ms) }}
           </span>
         </template>
       </el-table-column>

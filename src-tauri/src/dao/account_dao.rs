@@ -382,6 +382,12 @@ pub fn to_view(a: Account) -> AccountView {
         total_requests: a.total_requests,
         total_tokens: a.total_tokens,
         monitor_average_duration_ms: a.monitor_average_duration_ms,
+        recent_200_success_rate: a.recent_200_success_rate,
+        recent_200_avg_first_token_ms: a.recent_200_avg_first_token_ms,
+        recent_200_avg_duration_ms: a.recent_200_avg_duration_ms,
+        recent_200_avg_cache_rate: a.recent_200_avg_cache_rate,
+        recent_200_avg_throughput: a.recent_200_avg_throughput,
+        recent_200_request_count: a.recent_200_request_count,
         created_at: a.created_at,
         updated_at: a.updated_at,
     }

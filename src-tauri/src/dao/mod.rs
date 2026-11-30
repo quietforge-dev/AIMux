@@ -1,4 +1,5 @@
 pub mod account_dao;
+pub mod account_metrics_dao;
 pub mod daily_statistics_dao;
 pub mod model_dao;
 pub mod monitor_dao;

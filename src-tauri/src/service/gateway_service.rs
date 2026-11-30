@@ -25,6 +25,7 @@ pub async fn forward(
     pool: &SqlitePool,
     settings: &Settings,
     cache_priority: &crate::service::cache_priority_service::SharedCachePriority,
+    account_metrics: &crate::service::account_metrics_service::AccountMetricsUpdater,
     body: Value,
     endpoint: &str,
     kind: &str,
@@ -137,6 +138,7 @@ pub async fn forward(
                 );
                 record(
                     pool,
+                    account_metrics,
                     &trace_id,
                     &account,
                     requested.as_deref(),
@@ -191,6 +193,7 @@ pub async fn forward(
             );
             record(
                 pool,
+                account_metrics,
                 &trace_id,
                 &account,
                 requested.as_deref(),
@@ -240,6 +243,7 @@ pub async fn forward(
                     last = (status_code, error_code.into(), message.clone());
                     record(
                         pool,
+                        account_metrics,
                         &trace_id,
                         &account,
                         requested.as_deref(),
@@ -298,21 +302,23 @@ pub async fn forward(
                 attempts: attempt,
             };
             let stream_record_id = stream_record.id.clone();
-            let stream_record_id = match super::usage_service::create(pool, stream_record).await {
-                Ok(()) => Some(stream_record_id),
-                Err(error) => {
-                    tracing::error!(
-                        trace_id = %trace_id,
-                        account_id = %account.id,
-                        %error,
-                        "流式使用记录初始写入失败"
-                    );
-                    None
-                }
-            };
+            let stream_record_id =
+                match super::usage_service::create(pool, stream_record, account_metrics).await {
+                    Ok(()) => Some(stream_record_id),
+                    Err(error) => {
+                        tracing::error!(
+                            trace_id = %trace_id,
+                            account_id = %account.id,
+                            %error,
+                            "流式使用记录初始写入失败"
+                        );
+                        None
+                    }
+                };
             let pool_for_stream = pool.clone();
             let settings_for_stream = settings.clone();
             let cache_priority_for_stream = cache_priority.clone();
+            let account_metrics_for_stream = account_metrics.clone();
             let account_for_stream = account.clone();
             let trace_for_stream = trace_id.clone();
             let model_for_stream = requested.clone();
@@ -411,6 +417,7 @@ pub async fn forward(
                         error_code,
                         error_message,
                         tokens,
+                        &account_metrics_for_stream,
                     )
                     .await
                     {
@@ -445,6 +452,7 @@ pub async fn forward(
                     }
                 } else if let Err(error) = record(
                     &pool_for_stream,
+                    &account_metrics_for_stream,
                     &trace_for_stream,
                     &account_for_stream,
                     model_for_stream.as_deref(),
@@ -528,6 +536,7 @@ pub async fn forward(
                 let message = error.to_string();
                 record(
                     pool,
+                    account_metrics,
                     &trace_id,
                     &account,
                     requested.as_deref(),
@@ -561,6 +570,7 @@ pub async fn forward(
         let tokens = dto::usage(&payload);
         record(
             pool,
+            account_metrics,
             &trace_id,
             &account,
             requested.as_deref(),
@@ -611,6 +621,7 @@ async fn pause_before_retry(attempt: i64, max_attempts: i64, trace_id: &str) {
 
 async fn record(
     pool: &SqlitePool,
+    account_metrics: &crate::service::account_metrics_service::AccountMetricsUpdater,
     trace_id: &str,
     account: &crate::model::account::Account,
     model: Option<&str>,
@@ -657,7 +668,7 @@ async fn record(
         client_ip: None,
         attempts: attempt,
     };
-    super::usage_service::create(pool, record).await?;
+    super::usage_service::create(pool, record, account_metrics).await?;
     if let Some(tokens) = total {
         account_dao::add_total_tokens(pool, &account.id, tokens).await?;
     }
@@ -778,6 +789,7 @@ mod first_chunk_tests {
                 &pool,
                 &settings,
                 &cache,
+                &Default::default(),
                 json!({"model":"same-model","input":input,"stream":true}),
                 "/v1/responses",
                 "openai",

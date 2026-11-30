@@ -14,6 +14,7 @@ pub struct AppState {
     pub pool: SqlitePool,
     pub settings: SharedSettings,
     pub cache_priority: crate::service::cache_priority_service::SharedCachePriority,
+    pub account_metrics: crate::service::account_metrics_service::AccountMetricsUpdater,
 }
 
 impl AppState {
@@ -31,6 +32,7 @@ impl AppState {
         }
         Ok(Self {
             pool,
+            account_metrics: Default::default(),
             cache_priority: Arc::new(tokio::sync::Mutex::new(
                 crate::service::cache_priority_service::CachePriorityTracker::new(&settings),
             )),

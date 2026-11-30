@@ -62,6 +62,10 @@ pub fn run() {
         }
     };
     let shared = Arc::new(state);
+    runtime.spawn(background::account_metrics_task::run(
+        shared.pool.clone(),
+        shared.account_metrics.clone(),
+    ));
     let statistics_state = Arc::clone(&shared);
     runtime.spawn(background::daily_statistics_task::run(statistics_state));
     let account_status_state = Arc::clone(&shared);
@@ -170,6 +174,10 @@ pub fn run_gateway() -> Result<(), String> {
         .block_on(async { AppState::initialize(settings).await })
         .map_err(|error| format!("初始化 AIMux 失败: {error}"))?;
     let shared = Arc::new(state);
+    runtime.spawn(background::account_metrics_task::run(
+        shared.pool.clone(),
+        shared.account_metrics.clone(),
+    ));
     let statistics_state = Arc::clone(&shared);
     runtime.spawn(background::daily_statistics_task::run(statistics_state));
     let account_status_state = Arc::clone(&shared);

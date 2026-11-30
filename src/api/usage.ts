@@ -1,4 +1,5 @@
 import { del, get } from './client';
+import type { AccountRecentMetrics } from './accountMetrics';
 export type UsageRecord = {
   id: string;
   trace_id?: string;
@@ -62,14 +63,13 @@ export type Statistics = {
   yesterday: TokenSummary;
   today: TokenSummary;
   accounts_today: Array<
-    TokenSummary & {
-      account_id: string;
-      account_name: string;
-      account_type: string;
-      multiplier: number;
-      priority: number;
-      recent_cache_rate: number | null;
-      recent_cache_count: number;
-    }
+    TokenSummary &
+      AccountRecentMetrics & {
+        account_id: string;
+        account_name: string;
+        account_type: string;
+        multiplier: number;
+        priority: number;
+      }
   >;
 };
