@@ -103,7 +103,7 @@ async fn pick_account(
     eligible.sort_by(|a, b| {
         let is_super = |account: &Account| {
             account.super_priority
-                && account.priority >= 5
+                && account.priority > 3
                 && provider.is_some()
                 && account.provider.as_deref() == provider
         };
@@ -155,17 +155,8 @@ pub async fn create(pool: &UserDb, payload: AccountCreate) -> Result<Account, Ap
     let now = utc_now_string();
     let id = Uuid::new_v4().to_string();
     let provider = normalize_provider(payload.provider);
+    validate_super_priority_provider(payload.super_priority, provider.as_deref())?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    if payload.super_priority {
-        clear_other_super_priorities(
-            pool.user_id(),
-            &mut tx,
-            &id,
-            &payload.account_type,
-            provider.as_deref(),
-        )
-        .await?;
-    }
     sqlx::query("INSERT INTO accounts (user_id,id,name,type,base_url,api_key_encrypted,status,priority,multiplier,test_default_model,model_mappings,supported_models,tags,notes,total_requests,total_tokens,created_at,updated_at,provider,super_priority) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,0,?15,?16,?17,?18)").bind(pool.user_id())
         .bind(&id).bind(payload.name.trim()).bind(&payload.account_type).bind(payload.base_url.trim_end_matches('/')).bind(payload.api_key).bind(payload.status).bind(payload.priority).bind(payload.multiplier).bind(payload.test_default_model).bind(json_text(payload.model_mappings)).bind(json_opt_vec(payload.supported_models)).bind(json_opt_vec(payload.tags)).bind(payload.notes).bind(&now).bind(&now).bind(provider).bind(payload.super_priority).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -180,7 +171,7 @@ pub async fn update(
     payload: AccountUpdate,
 ) -> Result<Account, AppError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    // Read after acquiring the write lock so a stale form cannot resurrect a replaced override.
+    // Read after acquiring the write lock so omitted fields preserve the latest values.
     let current = sqlx::query_as::<_, Account>("SELECT * FROM accounts WHERE user_id=?1 AND id=?2")
         .bind(pool.user_id())
         .bind(&current.id)
@@ -236,17 +227,8 @@ pub async fn update(
         priority,
         multiplier,
     )?;
+    validate_super_priority_provider(super_priority, provider.as_deref())?;
     let now = utc_now_string();
-    if super_priority {
-        clear_other_super_priorities(
-            pool.user_id(),
-            &mut tx,
-            &current_id,
-            &account_type,
-            provider.as_deref(),
-        )
-        .await?;
-    }
     sqlx::query("UPDATE accounts SET name=?2,type=?3,base_url=?4,api_key_encrypted=?5,status=?6,priority=?7,multiplier=?8,test_default_model=?9,model_mappings=?10,supported_models=?11,tags=?12,notes=?13,updated_at=?14,provider=?15,super_priority=?16 WHERE user_id=?1 AND id=?17").bind(pool.user_id())
         .bind(name).bind(account_type).bind(base_url.trim_end_matches('/')).bind(api_key).bind(status).bind(priority).bind(multiplier).bind(test_default_model).bind(model_mappings).bind(supported_models).bind(tags).bind(notes).bind(now).bind(provider).bind(super_priority).bind(&current_id).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -417,17 +399,12 @@ fn normalize_provider(provider: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-async fn clear_other_super_priorities(
-    user_id: &str,
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    id: &str,
-    account_type: &str,
-    provider: Option<&str>,
-) -> Result<(), AppError> {
-    let provider = provider
-        .ok_or_else(|| AppError::BadRequest("请先指定账号供应商，再开启超级优先".into()))?;
-    sqlx::query("UPDATE accounts SET super_priority=0,updated_at=?2 WHERE user_id=?1 AND type=?3 AND provider=?4 AND id<>?5 AND super_priority<>0").bind(user_id)
-        .bind(utc_now_string()).bind(account_type).bind(provider).bind(id).execute(&mut **tx).await?;
+fn validate_super_priority_provider(enabled: bool, provider: Option<&str>) -> Result<(), AppError> {
+    if enabled && provider.is_none() {
+        return Err(AppError::BadRequest(
+            "请先指定账号供应商，再开启超级优先".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -443,16 +420,7 @@ pub async fn set_super_priority(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| AppError::NotFound("账号不存在".into()))?;
-    if enabled {
-        clear_other_super_priorities(
-            pool.user_id(),
-            &mut tx,
-            id,
-            &current.r#type,
-            current.provider.as_deref(),
-        )
-        .await?;
-    }
+    validate_super_priority_provider(enabled, current.provider.as_deref())?;
     sqlx::query("UPDATE accounts SET super_priority=?2,updated_at=?3 WHERE user_id=?1 AND id=?4")
         .bind(pool.user_id())
         .bind(enabled)
