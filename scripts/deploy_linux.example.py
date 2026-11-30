@@ -72,6 +72,7 @@ def main() -> int:
     parser.add_argument("--domain", default=os.getenv("AIMUX_DOMAIN", DOMAIN))
     parser.add_argument("--proxy-command", default=os.getenv("AIMUX_SSH_PROXY_COMMAND", SSH_PROXY_COMMAND))
     parser.add_argument("--local-token", default=os.getenv("AIMUX_LOCAL_TOKEN", LOCAL_TOKEN))
+    parser.add_argument("--configure-nginx", action="store_true", help="配置 Nginx 80/443 和公网证书（需要域名已指向此服务器）")
     args = parser.parse_args()
     if args.host == "YOUR_SERVER_IP_OR_HOST":
         parser.error("请修改 DEFAULT_HOST 或设置 AIMUX_DEPLOY_HOST")
@@ -253,7 +254,9 @@ WantedBy=multi-user.target
         f"for d in *; do [ -d \"$d\" ] || continue; "
         f"case \"$d\" in {version}|{previous}) ;; *) sudo -n rm -rf -- \"$d\" ;; esac; done"
     )
-    nginx_config = f"""server {{
+    remote("sudo -n systemctl enable aimux.service")
+    if args.configure_nginx:
+        nginx_config = f"""server {{
     listen 80;
     listen [::]:80;
     server_name {args.domain};
@@ -275,36 +278,33 @@ WantedBy=multi-user.target
     }}
 }}
 """
-    encoded_nginx = base64.b64encode(nginx_config.encode()).decode()
-    remote(
-        f"echo {encoded_nginx} | base64 -d | sudo -n tee /etc/nginx/conf.d/aimux.conf >/dev/null && "
-        "sudo -n mkdir -p /var/www/letsencrypt && sudo -n nginx -t && sudo -n systemctl reload nginx && "
-        f"sudo -n certbot certonly --webroot -w /var/www/letsencrypt -d {args.domain} --non-interactive --keep-until-expiring"
-    )
-    tls_config = nginx_config.replace(
-        "    listen 80;\n    listen [::]:80;",
-        "    listen 8443 ssl http2;\n    listen [::]:8443 ssl http2;\n    client_max_body_size 512m;\n"
-        f"    ssl_certificate /etc/letsencrypt/live/{args.domain}/fullchain.pem;\n"
-        f"    ssl_certificate_key /etc/letsencrypt/live/{args.domain}/privkey.pem;",
-    ).replace("        proxy_read_timeout 300s;", "        proxy_buffering off;\n        proxy_request_buffering off;\n        proxy_read_timeout 3600s;")
-    http_config = f"""server {{
+        encoded_nginx = base64.b64encode(nginx_config.encode()).decode()
+        remote(
+            f"echo {encoded_nginx} | base64 -d | sudo -n tee /etc/nginx/conf.d/aimux.conf >/dev/null && "
+            "sudo -n mkdir -p /var/www/letsencrypt && sudo -n nginx -t && sudo -n systemctl reload nginx && "
+            f"sudo -n certbot certonly --webroot -w /var/www/letsencrypt -d {args.domain} --non-interactive --keep-until-expiring"
+        )
+        tls_config = nginx_config.replace(
+            "    listen 80;\n    listen [::]:80;",
+            "    listen 443 ssl http2;\n    listen [::]:443 ssl http2;\n    client_max_body_size 512m;\n"
+            f"    ssl_certificate /etc/letsencrypt/live/{args.domain}/fullchain.pem;\n"
+            f"    ssl_certificate_key /etc/letsencrypt/live/{args.domain}/privkey.pem;",
+        ).replace("        proxy_read_timeout 300s;", "        proxy_buffering off;\n        proxy_request_buffering off;\n        proxy_read_timeout 3600s;")
+        http_config = f"""server {{
     listen 80;
     listen [::]:80;
     server_name {args.domain};
     location ^~ /.well-known/acme-challenge/ {{ root /var/www/letsencrypt; }}
-    location / {{ return 301 https://$host:8443$request_uri; }}
+    location / {{ return 301 https://$host$request_uri; }}
 }}
 """
-    encoded_nginx = base64.b64encode((http_config + tls_config).encode()).decode()
-    remote(
-        f"echo {encoded_nginx} | base64 -d | sudo -n tee /etc/nginx/conf.d/aimux.conf >/dev/null && "
-        "sudo -n nginx -t && sudo -n systemctl reload nginx && "
-        "sudo -n mkdir -p /var/www/letsencrypt && "
-        "sudo -n systemctl enable aimux.service && "
-        "sudo -n systemctl --no-pager --full status aimux.service && "
-        "curl --fail --silent http://127.0.0.1:7789/health"
-    )
-    print(f"部署完成：https://{args.domain}:8443/")
+        encoded_nginx = base64.b64encode((http_config + tls_config).encode()).decode()
+        remote(
+            f"echo {encoded_nginx} | base64 -d | sudo -n tee /etc/nginx/conf.d/aimux.conf >/dev/null && "
+            "sudo -n nginx -t && sudo -n systemctl reload nginx && "
+            "sudo -n mkdir -p /var/www/letsencrypt"
+        )
+    print(f"部署完成：https://{args.domain}/")
     return 0
 
 

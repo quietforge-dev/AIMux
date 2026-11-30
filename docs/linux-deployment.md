@@ -32,7 +32,7 @@
 6. 健康检查失败时自动恢复上一版本并再次检查；回滚也失败时停止并保留现场，不清理旧版本。
 7. 新版本健康后写入 `active-release`，清理除当前版和上一版之外的目录。
 
-Nginx 继续代理固定的 `127.0.0.1:7789`，因此域名和证书不随版本切换。Nginx 到网关的代理请求使用 `Connection: close`，避免空闲的上游 keep-alive 连接拖住 Axum 的优雅关闭。Nginx 只在配置需要时 reload，不参与每次版本切换。
+Nginx 继续代理固定的 `127.0.0.1:7789`，因此域名和证书不随版本切换。Nginx 到网关的代理请求使用 `Connection: close`，避免空闲的上游 keep-alive 连接拖住 Axum 的优雅关闭。默认发布只更新应用。域名已经指向服务器且需要由脚本配置 Nginx 时，可执行 `python3 scripts/deploy_linux.py --configure-nginx`，启用 HTTPS 443 和 HTTP 80 跳转。
 
 ## 优雅关闭
 
