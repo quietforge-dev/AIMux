@@ -24,6 +24,8 @@ pub struct UsageRecord {
     pub output_tokens: Option<i64>,
     pub total_tokens: Option<i64>,
     pub cached_tokens: Option<i64>,
+    pub cache_rate: Option<f64>,
+    pub throughput: Option<f64>,
     pub client_ip: Option<String>,
     pub attempts: i64,
 }

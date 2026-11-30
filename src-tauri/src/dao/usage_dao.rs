@@ -12,16 +12,11 @@ pub async fn recent_average_throughputs(
         let mut query = QueryBuilder::<Sqlite>::new(
             r#"SELECT a.id, (
                 SELECT AVG(throughput) FROM (
-                    SELECT output_tokens * 1000.0 / (
-                        CASE WHEN stream = 1 AND first_token_ms IS NOT NULL
-                                  AND duration_ms > first_token_ms
-                             THEN duration_ms - first_token_ms
-                             ELSE duration_ms END
-                    ) AS throughput
+                    SELECT throughput
                     FROM usage_records
                     WHERE account_id = a.id
                       AND success = 1 AND ended_at IS NOT NULL AND ended_at <> ''
-                      AND output_tokens > 0 AND duration_ms > 0
+                      AND throughput IS NOT NULL AND throughput > 0
                     ORDER BY started_at DESC, id DESC
                     LIMIT "#,
         );
@@ -84,7 +79,7 @@ impl<'a> UsageFilter<'a> {
 }
 
 pub async fn create(pool: &SqlitePool, r: &UsageRecord) -> Result<(), AppError> {
-    sqlx::query("INSERT INTO usage_records(id,trace_id,started_at,ended_at,duration_ms,first_token_ms,account_id,account_name,account_type,model,reasoning_effort,endpoint,stream,success,status_code,error_code,error_message,input_tokens,output_tokens,total_tokens,cached_tokens,client_ip,attempts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(&r.id).bind(&r.trace_id).bind(&r.started_at).bind(&r.ended_at).bind(r.duration_ms).bind(r.first_token_ms).bind(&r.account_id).bind(&r.account_name).bind(&r.account_type).bind(&r.model).bind(&r.reasoning_effort).bind(&r.endpoint).bind(r.stream).bind(r.success).bind(r.status_code).bind(&r.error_code).bind(&r.error_message).bind(r.input_tokens).bind(r.output_tokens).bind(r.total_tokens).bind(r.cached_tokens).bind(&r.client_ip).bind(r.attempts).execute(pool).await?;
+    sqlx::query("INSERT INTO usage_records(id,trace_id,started_at,ended_at,duration_ms,first_token_ms,account_id,account_name,account_type,model,reasoning_effort,endpoint,stream,success,status_code,error_code,error_message,input_tokens,output_tokens,total_tokens,cached_tokens,client_ip,attempts,cache_rate,throughput) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(&r.id).bind(&r.trace_id).bind(&r.started_at).bind(&r.ended_at).bind(r.duration_ms).bind(r.first_token_ms).bind(&r.account_id).bind(&r.account_name).bind(&r.account_type).bind(&r.model).bind(&r.reasoning_effort).bind(&r.endpoint).bind(r.stream).bind(r.success).bind(r.status_code).bind(&r.error_code).bind(&r.error_message).bind(r.input_tokens).bind(r.output_tokens).bind(r.total_tokens).bind(r.cached_tokens).bind(&r.client_ip).bind(r.attempts).bind(r.cache_rate).bind(r.throughput).execute(pool).await?;
     Ok(())
 }
 
@@ -99,9 +94,11 @@ pub async fn finish_stream(
     error_code: Option<&str>,
     error_message: Option<&str>,
     tokens: (Option<i64>, Option<i64>, Option<i64>, Option<i64>),
+    cache_rate: Option<f64>,
+    throughput: Option<f64>,
 ) -> Result<(), AppError> {
     let (input, output, total, cached) = tokens;
-    let result = sqlx::query("UPDATE usage_records SET ended_at=?,duration_ms=?,first_token_ms=?,success=?,status_code=?,error_code=?,error_message=?,input_tokens=?,output_tokens=?,total_tokens=?,cached_tokens=? WHERE id=?")
+    let result = sqlx::query("UPDATE usage_records SET ended_at=?,duration_ms=?,first_token_ms=?,success=?,status_code=?,error_code=?,error_message=?,input_tokens=?,output_tokens=?,total_tokens=?,cached_tokens=?,cache_rate=?,throughput=? WHERE id=?")
         .bind(ended_at)
         .bind(duration_ms)
         .bind(first_token_ms)
@@ -113,6 +110,8 @@ pub async fn finish_stream(
         .bind(output)
         .bind(total)
         .bind(cached)
+        .bind(cache_rate)
+        .bind(throughput)
         .bind(id)
         .execute(pool)
         .await?;
@@ -246,13 +245,13 @@ pub async fn recent_cache_rates_by_account(
     started_after: &str,
     started_before: &str,
     limit_per_account: i64,
-) -> Result<Vec<(String, i64, i64, i64)>, AppError> {
-    Ok(sqlx::query_as::<_, (String, i64, i64, i64)>(
+) -> Result<Vec<(String, Option<f64>, i64)>, AppError> {
+    Ok(sqlx::query_as::<_, (String, Option<f64>, i64)>(
         r#"
             WITH ranked AS (
                 SELECT account_id,
                        input_tokens,
-                       cached_tokens,
+                       cache_rate,
                        ROW_NUMBER() OVER (
                            PARTITION BY account_id
                            ORDER BY started_at DESC, id DESC
@@ -262,11 +261,10 @@ pub async fn recent_cache_rates_by_account(
                   AND started_at >= ?
                   AND started_at < ?
                   AND input_tokens > 0
-                  AND cached_tokens IS NOT NULL
+                  AND cache_rate IS NOT NULL
             )
             SELECT account_id,
-                   COALESCE(SUM(input_tokens), 0),
-                   COALESCE(SUM(cached_tokens), 0),
+                   SUM(cache_rate * input_tokens) / SUM(input_tokens),
                    COUNT(*)
             FROM ranked
             WHERE row_number <= ?
@@ -289,7 +287,7 @@ pub async fn cleanup(pool: &SqlitePool, cutoff: &str) -> Result<i64, AppError> {
 
 pub async fn fail_unfinished_streams(pool: &SqlitePool, ended_at: &str) -> Result<i64, AppError> {
     let result = sqlx::query(
-        "UPDATE usage_records SET ended_at=?,duration_ms=CAST((julianday(?) - julianday(started_at))*86400000 AS INTEGER),success=0,status_code=504,error_code='stream_interrupted',error_message='流式请求因网关重启中断' WHERE stream=1 AND ended_at IS NULL",
+        "UPDATE usage_records SET ended_at=?,duration_ms=CAST((julianday(?) - julianday(started_at))*86400000 AS INTEGER),success=0,cache_rate=NULL,throughput=NULL,status_code=504,error_code='stream_interrupted',error_message='流式请求因网关重启中断' WHERE stream=1 AND ended_at IS NULL",
     )
     .bind(ended_at)
     .bind(ended_at)
@@ -312,6 +310,12 @@ mod throughput_tests {
             .execute(&pool)
             .await
             .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/0015_usage_record_metrics.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         for id in ["a", "b"] {
             sqlx::query("INSERT INTO accounts(id,name,type,base_url,api_key_encrypted,status,priority,multiplier,total_requests,total_tokens,created_at,updated_at) VALUES(?,?,'openai','https://example.com','','active',5,0.1,0,0,'2026-11-02','2026-11-02')")
                 .bind(id).bind(id).execute(&pool).await.unwrap();
@@ -329,9 +333,15 @@ mod throughput_tests {
         success: bool,
         ended: Option<&str>,
     ) {
-        sqlx::query("INSERT INTO usage_records(id,trace_id,account_id,started_at,ended_at,stream,success,attempts,output_tokens,duration_ms,first_token_ms) VALUES(?,?,'a','2026-11-02T01:00:00Z',?,?,?,1,?,?,?)")
-            .bind(id).bind(id).bind(ended).bind(stream).bind(success)
-            .bind(output).bind(duration).bind(first).execute(pool).await.unwrap();
+        let record = serde_json::from_value(serde_json::json!({
+            "id": id, "trace_id": id, "account_id": "a", "started_at": "2026-11-02T01:00:00Z",
+            "ended_at": ended, "stream": stream, "success": success, "attempts": 1,
+            "output_tokens": output, "duration_ms": duration, "first_token_ms": first
+        }))
+        .unwrap();
+        crate::service::usage_service::create(pool, record)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

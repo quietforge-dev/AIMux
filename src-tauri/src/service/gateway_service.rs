@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     config::Settings,
-    dao::{account_dao, usage_dao},
+    dao::account_dao,
     error::AppError,
     gateway::dto,
     model::usage_record::UsageRecord,
@@ -292,11 +292,13 @@ pub async fn forward(
                 output_tokens: None,
                 total_tokens: None,
                 cached_tokens: None,
+                cache_rate: None,
+                throughput: None,
                 client_ip: None,
                 attempts: attempt,
             };
             let stream_record_id = stream_record.id.clone();
-            let stream_record_id = match usage_dao::create(pool, &stream_record).await {
+            let stream_record_id = match super::usage_service::create(pool, stream_record).await {
                 Ok(()) => Some(stream_record_id),
                 Err(error) => {
                     tracing::error!(
@@ -398,7 +400,7 @@ pub async fn forward(
                     Some("stream_read_error")
                 };
                 let persisted = if let Some(id) = stream_record_id.as_deref() {
-                    match usage_dao::finish_stream(
+                    match super::usage_service::finish_stream(
                         &pool_for_stream,
                         id,
                         &utc_now_string(),
@@ -650,10 +652,12 @@ async fn record(
         output_tokens: output,
         total_tokens: total,
         cached_tokens: cached,
+        cache_rate: None,
+        throughput: None,
         client_ip: None,
         attempts: attempt,
     };
-    usage_dao::create(pool, &record).await?;
+    super::usage_service::create(pool, record).await?;
     if let Some(tokens) = total {
         account_dao::add_total_tokens(pool, &account.id, tokens).await?;
     }
@@ -792,9 +796,10 @@ mod first_chunk_tests {
                 );
             }
         }
-        let (rows, _) = usage_dao::list(&pool, 0, 20, None, None, None, None, None, None)
-            .await
-            .unwrap();
+        let (rows, _) =
+            crate::dao::usage_dao::list(&pool, 0, 20, None, None, None, None, None, None)
+                .await
+                .unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows.iter().filter(|r| r.success).count(), 1);
         assert_eq!(
