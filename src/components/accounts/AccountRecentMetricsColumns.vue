@@ -20,7 +20,11 @@
         >
           <div>
             <span class="recent-metric-label">{{ metric.label }}: </span>
-            <span class="recent-metric-value">{{ metric.format(row[metric.key]) }}</span>
+            <span
+              class="recent-metric-value"
+              :class="metricValueClass(metric.key, row[metric.key])"
+              >{{ metric.format(row[metric.key]) }}</span
+            >
           </div>
         </el-tooltip>
       </div>
@@ -40,6 +44,13 @@ import {
 defineProps<{ columnWidth: (key: string, defaultWidth?: number) => number | undefined }>();
 
 type MetricKey = Exclude<keyof AccountRecentMetrics, 'recent_200_request_count'>;
+const metricValueClass = (key: MetricKey, value?: number | null): string => {
+  if (key !== 'recent_200_avg_cache_rate' || value == null || !Number.isFinite(value)) return '';
+  if (value < 0.8) return 'is-danger';
+  if (value <= 0.9) return 'is-warning';
+  return '';
+};
+
 const metrics: Array<{
   key: MetricKey;
   label: string;
@@ -92,5 +103,13 @@ const metrics: Array<{
 
 .recent-metric-value {
   color: #1f2937;
+}
+
+.recent-metric-value.is-danger {
+  color: #b42318;
+}
+
+.recent-metric-value.is-warning {
+  color: #b54708;
 }
 </style>

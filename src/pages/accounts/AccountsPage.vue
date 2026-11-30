@@ -127,19 +127,6 @@
         </template>
       </el-table-column>
       <el-table-column
-        column-key="averageDuration"
-        label="探测平均耗时"
-        :width="columnWidth('averageDuration', 105)"
-      >
-        <template #default="{ row }">
-          <span
-            :class="(row.monitor_average_duration_ms ?? 0) > SLOW_DURATION_MS ? 'warning-text' : ''"
-          >
-            {{ formatDuration(row.monitor_average_duration_ms) }}
-          </span>
-        </template>
-      </el-table-column>
-      <el-table-column
         column-key="defaultModel"
         label="测试默认模型"
         :width="columnWidth('defaultModel')"
@@ -153,7 +140,6 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <AccountRecentMetricsColumns :column-width="columnWidth" />
       <el-table-column
         column-key="actions"
         label="操作"
@@ -236,7 +222,6 @@ import { useModelsStore } from '../../stores/models';
 import AccountFormDialog from '../../components/accounts/AccountFormDialog.vue';
 import AccountTestDialog from '../../components/accounts/AccountTestDialog.vue';
 import AccountSuperPrioritySwitch from '../../components/accounts/AccountSuperPrioritySwitch.vue';
-import AccountRecentMetricsColumns from '../../components/accounts/AccountRecentMetricsColumns.vue';
 import ProviderLogo from '../../components/models/ProviderLogo.vue';
 import ProviderLabel from '../../components/models/ProviderLabel.vue';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
@@ -272,7 +257,6 @@ const testModels = computed(() => {
   const supported = [...new Set(account.supported_models?.filter(Boolean) ?? [])];
   return supported.length ? supported : models.byType(account.type).map((model) => model.name);
 });
-const SLOW_DURATION_MS = 20_000;
 
 const load = async () => {
   const status = statusFilter.value === 'all' ? undefined : statusFilter.value;
@@ -527,9 +511,6 @@ const test = async (row: Account) => {
   testAccount.value = row;
   testDialog.value = true;
 };
-
-const formatDuration = (duration?: number | null) =>
-  duration == null ? '-' : `${(duration / 1000).toFixed(2)} 秒`;
 
 const maskApiKey = (key: string) => {
   if (!key) return '-';
