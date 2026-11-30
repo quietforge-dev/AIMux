@@ -1,3 +1,4 @@
+use super::usage_metrics_service::UsageMetrics;
 use crate::database::UserDb;
 use crate::{
     dao::usage_dao,
@@ -6,6 +7,63 @@ use crate::{
     schema::usage_schema::{UsageResponse, UsageSummary},
     utils::time::utc_days_ago_string,
 };
+
+/// Every new record (including non-stream responses and stream fallback writes)
+/// goes through the same finalization rules before persistence.
+pub async fn create(pool: &UserDb, mut record: UsageRecord) -> Result<(), AppError> {
+    let metrics = UsageMetrics::calculate(
+        record.ended_at.as_deref(),
+        record.success,
+        record.stream,
+        record.input_tokens,
+        record.cached_tokens,
+        record.output_tokens,
+        record.duration_ms,
+        record.first_token_ms,
+    );
+    record.cache_rate = metrics.cache_rate;
+    record.throughput = metrics.throughput;
+    usage_dao::create(pool, &record).await
+}
+
+pub async fn finish_stream(
+    pool: &UserDb,
+    id: &str,
+    ended_at: &str,
+    duration_ms: i64,
+    first_token_ms: Option<i64>,
+    success: bool,
+    status_code: Option<i64>,
+    error_code: Option<&str>,
+    error_message: Option<&str>,
+    tokens: (Option<i64>, Option<i64>, Option<i64>, Option<i64>),
+) -> Result<(), AppError> {
+    let metrics = UsageMetrics::calculate(
+        Some(ended_at),
+        success,
+        true,
+        tokens.0,
+        tokens.3,
+        tokens.1,
+        Some(duration_ms),
+        first_token_ms,
+    );
+    usage_dao::finish_stream(
+        pool,
+        id,
+        ended_at,
+        duration_ms,
+        first_token_ms,
+        success,
+        status_code,
+        error_code,
+        error_message,
+        tokens,
+        metrics.cache_rate,
+        metrics.throughput,
+    )
+    .await
+}
 
 pub async fn list(
     pool: &UserDb,
@@ -165,3 +223,7 @@ mod tests {
         assert_eq!(result.summary.total_tokens, 20);
     }
 }
+
+#[cfg(test)]
+#[path = "usage_service_metrics_tests.rs"]
+mod metrics_tests;

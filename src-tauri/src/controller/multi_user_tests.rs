@@ -95,6 +95,107 @@ fn usage(id: &str, account: &str, tokens: i64) -> crate::model::usage_record::Us
 }
 
 #[tokio::test]
+async fn stored_usage_metrics_reads_writes_averages_and_api_remain_user_scoped() {
+    use crate::service::usage_service;
+    let s = setup().await;
+    let (user, _) = colleague(&s).await;
+    let owner = user_dao::get(&s.pool, "local").await.unwrap();
+    let a = s.user_state(&owner).await.unwrap();
+    let b = s.user_state(&user).await.unwrap();
+    let aa = create_account(&a.pool, "metrics-A").await;
+    let bb = create_account(&b.pool, "metrics-B").await;
+    for (db, id, account, input, cached, output) in [
+        (&a.pool, "metrics-A", &aa.id, 100, 85, 10),
+        (&b.pool, "metrics-B", &bb.id, 900, 90, 20),
+    ] {
+        let mut row = usage(id, account, input);
+        row.cached_tokens = Some(cached);
+        row.output_tokens = Some(output);
+        usage_service::create(db, row).await.unwrap();
+    }
+    assert!(usage_service::finish_stream(
+        &b.pool,
+        "metrics-A",
+        "2026-10-20T08:00:02Z",
+        2000,
+        Some(100),
+        true,
+        Some(200),
+        None,
+        None,
+        (Some(1), Some(1), Some(2), Some(0))
+    )
+    .await
+    .is_err());
+    assert!(
+        usage_service::create(&b.pool, usage("forged-metrics", &aa.id, 1))
+            .await
+            .is_err()
+    );
+    assert!(usage_service::detail(&b.pool, "metrics-A")
+        .await
+        .unwrap()
+        .is_none());
+    let rows = usage_dao::recent_average_throughputs(&b.pool, &[aa.id.clone(), bb.id.clone()], 20)
+        .await
+        .unwrap();
+    assert_eq!(rows, vec![(bb.id.clone(), Some(20.0))]);
+    let recent = usage_dao::recent_cache_rates_by_account(
+        &b.pool,
+        "2026-10-20T00:00:00Z",
+        "2026-10-21T00:00:00Z",
+        20,
+    )
+    .await
+    .unwrap();
+    assert_eq!(recent, vec![(bb.id.clone(), Some(0.1), 1)]);
+    let original = usage_service::detail(&a.pool, "metrics-A")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (original.cache_rate, original.throughput),
+        (Some(0.85), Some(10.0))
+    );
+    let session = login(&s, "colleague", "colleague-password").await;
+    let (status, own) = call(
+        &s,
+        Method::GET,
+        "/api/usage/records/metrics-B",
+        Some(&session),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(own["cache_rate"], json!(0.1));
+    assert_eq!(own["throughput"], json!(20.0));
+    assert_eq!(
+        call(
+            &s,
+            Method::GET,
+            "/api/usage/records/metrics-A",
+            Some(&session),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, list) = call(
+        &s,
+        Method::GET,
+        "/api/usage/records",
+        Some(&session),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["total"], json!(1));
+    assert_eq!(list["items"][0]["id"], json!("metrics-B"));
+    assert_eq!(list["items"][0]["cache_rate"], json!(0.1));
+}
+
+#[tokio::test]
 async fn web_sessions_roles_token_rotation_disable_logout_and_restart() {
     let s = setup().await;
     assert_eq!(

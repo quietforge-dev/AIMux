@@ -11,6 +11,7 @@ pub mod multiplier_query;
 pub mod scheduler_service;
 pub mod settings_service;
 pub mod statistics_service;
+pub mod usage_metrics_service;
 pub mod usage_service;
 
 pub mod auth_service;

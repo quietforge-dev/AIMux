@@ -20,6 +20,8 @@ export type UsageRecord = {
   output_tokens?: number;
   cached_tokens?: number;
   total_tokens?: number;
+  cache_rate?: number | null;
+  throughput?: number | null;
   error_message?: string;
   client_ip?: string;
   attempts?: number;

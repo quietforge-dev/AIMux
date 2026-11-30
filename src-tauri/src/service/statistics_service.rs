@@ -91,15 +91,7 @@ async fn recent_cache_rates_for_accounts(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(account_id, input, cached, count)| {
-            (
-                account_id,
-                RecentCacheRate {
-                    cache_rate: (input > 0).then(|| cached as f64 / input as f64),
-                    count,
-                },
-            )
-        })
+        .map(|(account_id, cache_rate, count)| (account_id, RecentCacheRate { cache_rate, count }))
         .collect())
 }
 fn summary(a: i64, b: i64, c: i64, d: i64) -> TokenSummary {

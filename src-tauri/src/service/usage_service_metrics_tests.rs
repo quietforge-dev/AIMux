@@ -1,0 +1,171 @@
+use super::*;
+use serde_json::json;
+
+#[tokio::test]
+async fn aggregates_stored_metrics_and_keeps_recent_cache_rate_weighted() {
+    let pool = pool().await;
+    let account = crate::dao::account_dao::create(&pool, serde_json::from_value(json!({
+        "name":"metrics", "type":"openai", "base_url":"https://example.invalid", "api_key":"fake-test-key"
+    })).unwrap()).await.unwrap();
+    for (id, input, cached, rate, throughput) in
+        [("a", 100, 85, 0.1, 7.0), ("b", 900, 90, 0.5, 17.0)]
+    {
+        let mut row = record(id, false, Some("2026-11-30T02:00:00Z"), true);
+        row.account_id = Some(account.id.clone());
+        row.input_tokens = Some(input);
+        row.cached_tokens = Some(cached);
+        create(&pool, row).await.unwrap();
+        // Make stored metrics deliberately different to catch any read-time recalculation.
+        sqlx::query("UPDATE usage_records SET cache_rate=?,throughput=? WHERE id=?")
+            .bind(rate)
+            .bind(throughput)
+            .bind(id)
+            .execute(pool.raw())
+            .await
+            .unwrap();
+    }
+    let rows = usage_dao::recent_average_throughputs(&pool, &[account.id.clone()], 20)
+        .await
+        .unwrap();
+    assert_eq!(rows, vec![(account.id.clone(), Some(12.0))]);
+    let rows = usage_dao::recent_cache_rates_by_account(
+        &pool,
+        "2026-11-30T00:00:00Z",
+        "2026-12-01T00:00:00Z",
+        20,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, account.id);
+    assert!((rows[0].1.unwrap() - 0.46).abs() < 1e-12);
+    assert_eq!(rows[0].2, 2);
+}
+
+async fn pool() -> UserDb {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    UserDb::new(pool, "local")
+}
+
+fn record(id: &str, stream: bool, ended: Option<&str>, success: bool) -> UsageRecord {
+    serde_json::from_value(json!({
+        "id":id, "trace_id":id, "started_at":"2026-11-30T01:00:00Z", "ended_at":ended,
+        "stream":stream, "success":success, "attempts":1,
+        "input_tokens":100, "cached_tokens":85, "output_tokens":100,
+        "duration_ms":4000, "first_token_ms":2000,
+        "cache_rate":0.1, "throughput":999
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn persists_nonstream_stream_failures_and_reads_metrics_without_recalculating() {
+    let pool = pool().await;
+    let end = "2026-11-30T02:00:00Z";
+    create(&pool, record("nonstream", false, Some(end), true))
+        .await
+        .unwrap();
+    let saved = detail(&pool, "nonstream").await.unwrap().unwrap();
+    assert_eq!(
+        (saved.cache_rate, saved.throughput),
+        (Some(0.85), Some(25.0))
+    );
+    create(&pool, record("stream", true, None, false))
+        .await
+        .unwrap();
+    let pending = detail(&pool, "stream").await.unwrap().unwrap();
+    assert_eq!((pending.cache_rate, pending.throughput), (None, None));
+    finish_stream(
+        &pool,
+        "stream",
+        end,
+        4000,
+        Some(2000),
+        true,
+        Some(200),
+        None,
+        None,
+        (Some(100), Some(100), Some(200), Some(85)),
+    )
+    .await
+    .unwrap();
+    let saved = detail(&pool, "stream").await.unwrap().unwrap();
+    assert_eq!(
+        (saved.cache_rate, saved.throughput),
+        (Some(0.85), Some(50.0))
+    );
+    finish_stream(
+        &pool,
+        "stream",
+        end,
+        4000,
+        Some(2000),
+        false,
+        Some(200),
+        Some("stream_read_error"),
+        None,
+        (Some(100), Some(100), Some(200), Some(85)),
+    )
+    .await
+    .unwrap();
+    let saved = detail(&pool, "stream").await.unwrap().unwrap();
+    assert_eq!((saved.cache_rate, saved.throughput), (Some(0.85), None));
+    // Stored values are authoritative even when they differ from raw-token formulas.
+    sqlx::query("UPDATE usage_records SET cache_rate=0.12,throughput=7 WHERE id='nonstream'")
+        .execute(pool.raw())
+        .await
+        .unwrap();
+    let saved = detail(&pool, "nonstream").await.unwrap().unwrap();
+    assert_eq!(
+        (saved.cache_rate, saved.throughput),
+        (Some(0.12), Some(7.0))
+    );
+    let response = list(&pool, 0, 20, None, None, None, None, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        response
+            .items
+            .iter()
+            .find(|r| r.id == "nonstream")
+            .unwrap()
+            .throughput,
+        Some(7.0)
+    );
+}
+
+#[tokio::test]
+async fn restart_failure_clears_metrics_and_missing_stream_cannot_be_finished() {
+    let pool = pool().await;
+    create(&pool, record("pending", true, None, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        usage_dao::fail_unfinished_streams(&pool, "2026-11-30T02:00:00Z")
+            .await
+            .unwrap(),
+        1
+    );
+    let saved = detail(&pool, "pending").await.unwrap().unwrap();
+    assert!(!saved.success);
+    assert_eq!((saved.cache_rate, saved.throughput), (None, None));
+    assert!(finish_stream(
+        &pool,
+        "missing",
+        "2026-11-30T02:00:00Z",
+        1000,
+        None,
+        true,
+        Some(200),
+        None,
+        None,
+        (None, None, None, None)
+    )
+    .await
+    .is_err());
+}

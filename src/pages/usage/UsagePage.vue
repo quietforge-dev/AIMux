@@ -220,10 +220,7 @@ const pageAverageDurationMs = computed(() => {
 });
 
 const cacheRate = (record: UsageRecord): number | undefined => {
-  if (record.input_tokens == null || record.input_tokens <= 0 || record.cached_tokens == null) {
-    return undefined;
-  }
-  return record.cached_tokens / record.input_tokens;
+  return record.cache_rate ?? undefined;
 };
 
 const pageAverageCacheRate = computed(() => {
