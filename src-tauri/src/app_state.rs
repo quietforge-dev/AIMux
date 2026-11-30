@@ -13,6 +13,7 @@ pub struct AppState {
     pub pool: UserDb,
     pub settings: SharedSettings,
     pub cache_priority: crate::service::cache_priority_service::SharedCachePriority,
+    pub account_metrics: crate::service::account_metrics_service::AccountMetricsUpdater,
     pub desktop: bool,
     pub desktop_secret: Option<String>,
 }
@@ -116,6 +117,7 @@ impl ServerState {
         crate::service::model_service::seed(&db).await?;
         let state = Arc::new(AppState {
             pool: db,
+            account_metrics: Default::default(),
             cache_priority: Arc::new(Mutex::new(
                 crate::service::cache_priority_service::CachePriorityTracker::new(&settings),
             )),
@@ -182,6 +184,10 @@ impl ServerState {
             };
             if runtime.tasks.is_empty() {
                 runtime.tasks = vec![
+                    tokio::spawn(crate::background::account_metrics_task::run(
+                        state.pool.clone(),
+                        state.account_metrics.clone(),
+                    )),
                     tokio::spawn(crate::background::account_status_task::run(state.clone())),
                     tokio::spawn(crate::background::daily_statistics_task::run(state.clone())),
                     tokio::spawn(crate::background::monitor_task::run(state.clone())),
@@ -217,7 +223,7 @@ mod tests {
         let state = ServerState::testing(pool, settings, false);
         state.sync_tasks().await.unwrap();
         assert_eq!(state.users.lock().await.len(), 2);
-        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 4);
+        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 5);
         let runtime = state.user_state(&user).await.unwrap();
         let owner = state
             .user_state(&user_dao::get(&state.pool, "local").await.unwrap())
@@ -236,6 +242,6 @@ mod tests {
             .await
             .unwrap();
         state.sync_tasks().await.unwrap();
-        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 4);
+        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 5);
     }
 }

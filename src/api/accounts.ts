@@ -1,5 +1,6 @@
 import { del, get, post, put } from './client';
-export type Account = {
+import type { AccountRecentMetrics } from './accountMetrics';
+export type Account = AccountRecentMetrics & {
   id: string;
   name: string;
   type: 'openai' | 'anthropic';

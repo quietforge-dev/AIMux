@@ -128,7 +128,7 @@
       </el-table-column>
       <el-table-column
         column-key="averageDuration"
-        label="平均耗时"
+        label="探测平均耗时"
         :width="columnWidth('averageDuration', 105)"
       >
         <template #default="{ row }">
@@ -153,6 +153,7 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
+      <AccountRecentMetricsColumns :column-width="columnWidth" />
       <el-table-column
         column-key="actions"
         label="操作"
@@ -235,6 +236,7 @@ import { useModelsStore } from '../../stores/models';
 import AccountFormDialog from '../../components/accounts/AccountFormDialog.vue';
 import AccountTestDialog from '../../components/accounts/AccountTestDialog.vue';
 import AccountSuperPrioritySwitch from '../../components/accounts/AccountSuperPrioritySwitch.vue';
+import AccountRecentMetricsColumns from '../../components/accounts/AccountRecentMetricsColumns.vue';
 import ProviderLogo from '../../components/models/ProviderLogo.vue';
 import ProviderLabel from '../../components/models/ProviderLabel.vue';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';

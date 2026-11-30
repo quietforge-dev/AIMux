@@ -622,19 +622,23 @@ async fn migration_backfills_only_unambiguous_complete_model_lists() {
     .execute(pool.raw())
     .await
     .unwrap();
-    let known = get(&pool, "known").await.unwrap().unwrap();
-    assert_eq!(known.provider.as_deref(), Some("openai"));
-    assert!(!known.super_priority);
-    assert_eq!(
-        (known.priority, known.multiplier, known.total_tokens),
-        (8, 0.8, 500)
-    );
+    // This fixture intentionally stops at migration 14, so inspect its columns
+    // directly rather than deserializing the latest Account schema.
+    let known: (Option<String>, bool, i64, f64, i64) = sqlx::query_as(
+        "SELECT provider,super_priority,priority,multiplier,total_tokens FROM accounts WHERE id='known'"
+    ).fetch_one(pool.raw()).await.unwrap();
+    assert_eq!(known, (Some("openai".into()), false, 8, 0.8, 500));
     for id in [
         "mixed", "partial", "custom", "empty", "invalid", "object", "null",
     ] {
-        let row = get(&pool, id).await.unwrap().unwrap();
-        assert!(row.provider.is_none(), "{id}");
-        assert!(!row.super_priority);
+        let row: (Option<String>, bool) =
+            sqlx::query_as("SELECT provider,super_priority FROM accounts WHERE id=?")
+                .bind(id)
+                .fetch_one(pool.raw())
+                .await
+                .unwrap();
+        assert!(row.0.is_none(), "{id}");
+        assert!(!row.1);
     }
 }
 

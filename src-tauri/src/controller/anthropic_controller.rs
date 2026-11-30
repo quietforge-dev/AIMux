@@ -30,6 +30,7 @@ async fn forward(
         &s.pool,
         &settings,
         &s.cache_priority,
+        &s.account_metrics,
         body,
         endpoint,
         "anthropic",

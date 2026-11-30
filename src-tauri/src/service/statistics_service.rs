@@ -8,8 +8,6 @@ use crate::{
 use chrono::{Local, Utc};
 use std::collections::HashMap;
 
-const RECENT_CACHE_RATE_RECORD_LIMIT: i64 = 20;
-
 pub async fn tokens(pool: &UserDb) -> Result<serde_json::Value, AppError> {
     let (start_today, end_today) = local_today_utc_range();
     let yesterday_date = start_today
@@ -32,15 +30,23 @@ pub async fn tokens(pool: &UserDb) -> Result<serde_json::Value, AppError> {
     let today_summary = range(pool, Some(start_today), Some(end_today)).await?;
     let (accounts, _) = account_dao::list(pool, 0, 10000, None, Some("active"), None).await?;
     let mut account_summaries = range_for_accounts(pool, start_today, end_today).await?;
-    let mut recent_cache_rates =
-        recent_cache_rates_for_accounts(pool, start_today, end_today).await?;
     let mut account_today = Vec::new();
     for account in accounts {
         let s = account_summaries
             .remove(&account.id)
             .unwrap_or_else(|| summary(0, 0, 0, 0));
-        let recent = recent_cache_rates.remove(&account.id);
-        account_today.push(serde_json::json!({"account_id":account.id,"account_name":account.name,"account_type":account.r#type,"multiplier":account.multiplier,"priority":account.priority,"input_tokens":s.input_tokens,"output_tokens":s.output_tokens,"cached_tokens":s.cached_tokens,"total_tokens":s.total_tokens,"cache_rate":s.cache_rate,"recent_cache_rate":recent.as_ref().and_then(|value| value.cache_rate),"recent_cache_count":recent.map_or(0, |value| value.count)}));
+        account_today.push(serde_json::json!({
+            "account_id":account.id,"account_name":account.name,"account_type":account.r#type,
+            "multiplier":account.multiplier,"priority":account.priority,
+            "input_tokens":s.input_tokens,"output_tokens":s.output_tokens,
+            "cached_tokens":s.cached_tokens,"total_tokens":s.total_tokens,"cache_rate":s.cache_rate,
+            "recent_200_success_rate":account.recent_200_success_rate,
+            "recent_200_avg_first_token_ms":account.recent_200_avg_first_token_ms,
+            "recent_200_avg_duration_ms":account.recent_200_avg_duration_ms,
+            "recent_200_avg_cache_rate":account.recent_200_avg_cache_rate,
+            "recent_200_avg_throughput":account.recent_200_avg_throughput,
+            "recent_200_request_count":account.recent_200_request_count
+        }));
     }
     Ok(
         serde_json::json!({"total":total,"yesterday":yesterday,"today":today_summary,"accounts_today":account_today}),
@@ -69,29 +75,6 @@ pub async fn range_for_accounts(
         .map(|(account_id, input, output, cached, total)| {
             (account_id, summary(input, output, cached, total))
         })
-        .collect())
-}
-struct RecentCacheRate {
-    cache_rate: Option<f64>,
-    count: i64,
-}
-async fn recent_cache_rates_for_accounts(
-    pool: &UserDb,
-    start: chrono::DateTime<Utc>,
-    end: chrono::DateTime<Utc>,
-) -> Result<HashMap<String, RecentCacheRate>, AppError> {
-    let start = utc_datetime_string(start);
-    let end = utc_datetime_string(end);
-    let rows = usage_dao::recent_cache_rates_by_account(
-        pool,
-        &start,
-        &end,
-        RECENT_CACHE_RATE_RECORD_LIMIT,
-    )
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(account_id, cache_rate, count)| (account_id, RecentCacheRate { cache_rate, count }))
         .collect())
 }
 fn summary(a: i64, b: i64, c: i64, d: i64) -> TokenSummary {

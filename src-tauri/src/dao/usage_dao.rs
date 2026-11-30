@@ -1,43 +1,5 @@
 use crate::database::UserDb;
 use crate::{error::AppError, model::usage_record::UsageRecord};
-use sqlx::{QueryBuilder, Sqlite};
-
-pub async fn recent_average_throughputs(
-    pool: &UserDb,
-    account_ids: &[String],
-    limit_per_account: i64,
-) -> Result<Vec<(String, Option<f64>)>, AppError> {
-    let mut rows = Vec::new();
-    // 每个账号利用现有账号/时间索引取最近样本，避免扫描所有历史请求。
-    for ids in account_ids.chunks(400) {
-        let mut query = QueryBuilder::<Sqlite>::new(
-            r#"SELECT a.id, (
-                SELECT AVG(throughput) FROM (
-                    SELECT throughput
-                    FROM usage_records
-                    WHERE user_id = a.user_id AND account_id = a.id
-                      AND success = 1 AND ended_at IS NOT NULL AND ended_at <> ''
-                      AND throughput IS NOT NULL AND throughput > 0
-                    ORDER BY started_at DESC, id DESC
-                    LIMIT "#,
-        );
-        query.push_bind(limit_per_account.max(1));
-        query.push(") ) AS average_throughput FROM accounts a WHERE a.id IN (");
-        let mut separated = query.separated(",");
-        for id in ids {
-            separated.push_bind(id);
-        }
-        separated.push_unseparated(")");
-        query.push(" AND a.user_id=").push_bind(pool.user_id());
-        rows.extend(
-            query
-                .build_query_as::<(String, Option<f64>)>()
-                .fetch_all(pool.raw())
-                .await?,
-        );
-    }
-    Ok(rows)
-}
 
 struct UsageFilter<'a> {
     user_id: &'a str,
@@ -108,9 +70,9 @@ pub async fn finish_stream(
     tokens: (Option<i64>, Option<i64>, Option<i64>, Option<i64>),
     cache_rate: Option<f64>,
     throughput: Option<f64>,
-) -> Result<(), AppError> {
+) -> Result<Option<String>, AppError> {
     let (input, output, total, cached) = tokens;
-    let result = sqlx::query("UPDATE usage_records SET ended_at=?2,duration_ms=?3,first_token_ms=?4,success=?5,status_code=?6,error_code=?7,error_message=?8,input_tokens=?9,output_tokens=?10,total_tokens=?11,cached_tokens=?12,cache_rate=?13,throughput=?14 WHERE user_id=?1 AND id=?15").bind(pool.user_id())
+    let row = sqlx::query_as::<_, (Option<String>,)>("UPDATE usage_records SET ended_at=?2,duration_ms=?3,first_token_ms=?4,success=?5,status_code=?6,error_code=?7,error_message=?8,input_tokens=?9,output_tokens=?10,total_tokens=?11,cached_tokens=?12,cache_rate=?13,throughput=?14 WHERE user_id=?1 AND id=?15 RETURNING account_id").bind(pool.user_id())
         .bind(ended_at)
         .bind(duration_ms)
         .bind(first_token_ms)
@@ -125,15 +87,10 @@ pub async fn finish_stream(
         .bind(cache_rate)
         .bind(throughput)
         .bind(id)
-        .execute(pool.raw())
+        .fetch_optional(pool.raw())
         .await?;
-    if result.rows_affected() != 1 {
-        return Err(AppError::Internal(format!(
-            "流式使用记录结束更新异常，期望 1 条，实际 {} 条",
-            result.rows_affected()
-        )));
-    }
-    Ok(())
+    row.map(|row| row.0)
+        .ok_or_else(|| AppError::Internal("流式使用记录结束更新异常，记录不存在".into()))
 }
 pub async fn list(
     pool: &UserDb,
@@ -260,44 +217,6 @@ pub async fn token_totals_by_account(
     .fetch_all(pool.raw())
     .await?)
 }
-pub async fn recent_cache_rates_by_account(
-    pool: &UserDb,
-    started_after: &str,
-    started_before: &str,
-    limit_per_account: i64,
-) -> Result<Vec<(String, Option<f64>, i64)>, AppError> {
-    Ok(sqlx::query_as::<_, (String, Option<f64>, i64)>(
-        r#"
-            WITH ranked AS (
-                SELECT account_id,
-                       input_tokens,
-                       cache_rate,
-                       ROW_NUMBER() OVER (
-                           PARTITION BY account_id
-                           ORDER BY started_at DESC, id DESC
-                       ) AS row_number
-                FROM usage_records
-                WHERE user_id=?1 AND account_id IS NOT NULL
-                  AND started_at >= ?2
-                  AND started_at < ?3
-                  AND input_tokens > 0
-                  AND cache_rate IS NOT NULL
-            )
-            SELECT account_id,
-                   SUM(cache_rate * input_tokens) / SUM(input_tokens),
-                   COUNT(*)
-            FROM ranked
-            WHERE row_number <= ?4
-            GROUP BY account_id
-        "#,
-    )
-    .bind(pool.user_id())
-    .bind(started_after)
-    .bind(started_before)
-    .bind(limit_per_account)
-    .fetch_all(pool.raw())
-    .await?)
-}
 pub async fn cleanup(pool: &UserDb, cutoff: &str) -> Result<i64, AppError> {
     let r = sqlx::query("DELETE FROM usage_records WHERE user_id=?1 AND started_at < ?2 AND NOT(stream=1 AND ended_at IS NULL) AND EXISTS (SELECT 1 FROM daily_usage_statistics d WHERE d.user_id=usage_records.user_id AND usage_records.started_at>=d.started_at AND usage_records.started_at<d.ended_at)").bind(pool.user_id())
         .bind(cutoff)
@@ -315,211 +234,4 @@ pub async fn fail_unfinished_streams(pool: &UserDb, ended_at: &str) -> Result<i6
     .execute(pool.raw())
     .await?;
     Ok(result.rows_affected() as i64)
-}
-
-#[cfg(test)]
-mod throughput_tests {
-    use super::*;
-
-    async fn pool() -> UserDb {
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        let pool = UserDb::new(pool, "local");
-        sqlx::migrate!("./migrations")
-            .run(pool.raw())
-            .await
-            .unwrap();
-        for id in ["a", "b"] {
-            sqlx::query("INSERT INTO accounts(user_id,id,name,type,base_url,api_key_encrypted,status,priority,multiplier,total_requests,total_tokens,created_at,updated_at) VALUES('local',?,?,'openai','https://example.com','','active',5,0.1,0,0,'2026-11-02','2026-11-02')")
-                .bind(id).bind(id).execute(pool.raw()).await.unwrap();
-        }
-        pool
-    }
-
-    async fn insert(
-        pool: &UserDb,
-        id: &str,
-        output: Option<i64>,
-        duration: Option<i64>,
-        first: Option<i64>,
-        stream: bool,
-        success: bool,
-        ended: Option<&str>,
-    ) {
-        let record = serde_json::from_value(serde_json::json!({
-            "id": id, "trace_id": id, "account_id": "a", "started_at": "2026-11-02T01:00:00Z",
-            "ended_at": ended, "stream": stream, "success": success, "attempts": 1,
-            "output_tokens": output, "duration_ms": duration, "first_token_ms": first
-        }))
-        .unwrap();
-        crate::service::usage_service::create(pool, record)
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn averages_individual_rates_and_matches_usage_fallbacks() {
-        let pool = pool().await;
-        let ended = Some("2026-11-02T02:00:00Z");
-        // 50 与 10 的算术平均是 30，而非合并 token/耗时后的 16.7。
-        insert(
-            &pool,
-            "1",
-            Some(100),
-            Some(4000),
-            Some(2000),
-            true,
-            true,
-            ended,
-        )
-        .await;
-        insert(
-            &pool,
-            "2",
-            Some(100),
-            Some(11000),
-            Some(1000),
-            true,
-            true,
-            ended,
-        )
-        .await;
-        let ids = vec!["a".into(), "b".into()];
-        let rows = recent_average_throughputs(&pool, &ids, 20).await.unwrap();
-        assert_eq!(rows.iter().find(|r| r.0 == "a").unwrap().1, Some(30.0));
-        assert_eq!(rows.iter().find(|r| r.0 == "b").unwrap().1, None);
-        // 非流式、缺首字、净耗时为零时均按使用记录的总耗时回退规则。
-        insert(
-            &pool,
-            "3",
-            Some(200),
-            Some(4000),
-            Some(2000),
-            false,
-            true,
-            ended,
-        )
-        .await;
-        insert(&pool, "4", Some(100), Some(2000), None, true, true, ended).await;
-        insert(
-            &pool,
-            "5",
-            Some(100),
-            Some(2000),
-            Some(2000),
-            true,
-            true,
-            ended,
-        )
-        .await;
-        let rows = recent_average_throughputs(&pool, &ids, 20).await.unwrap();
-        assert_eq!(rows.iter().find(|r| r.0 == "a").unwrap().1, Some(42.0));
-        assert!(recent_average_throughputs(&pool, &[], 20)
-            .await
-            .unwrap()
-            .is_empty());
-    }
-
-    #[tokio::test]
-    async fn takes_twenty_valid_samples_with_stable_order_and_excludes_invalid_rows() {
-        let pool = pool().await;
-        let ended = Some("2026-11-02T02:00:00Z");
-        for n in 1..=21 {
-            insert(
-                &pool,
-                &format!("{n:03}"),
-                Some(if n == 1 { 1000 } else { 100 }),
-                Some(3000),
-                Some(1000),
-                true,
-                true,
-                ended,
-            )
-            .await;
-        }
-        insert(
-            &pool,
-            "z-failed",
-            Some(999),
-            Some(3000),
-            Some(1000),
-            true,
-            false,
-            ended,
-        )
-        .await;
-        insert(
-            &pool,
-            "z-pending",
-            Some(999),
-            Some(3000),
-            Some(1000),
-            true,
-            true,
-            None,
-        )
-        .await;
-        insert(
-            &pool,
-            "z-empty",
-            Some(999),
-            Some(3000),
-            Some(1000),
-            true,
-            true,
-            Some(""),
-        )
-        .await;
-        insert(
-            &pool,
-            "z-zero-output",
-            Some(0),
-            Some(3000),
-            Some(1000),
-            true,
-            true,
-            ended,
-        )
-        .await;
-        insert(
-            &pool,
-            "z-no-usage",
-            None,
-            Some(3000),
-            Some(1000),
-            true,
-            true,
-            ended,
-        )
-        .await;
-        insert(
-            &pool,
-            "z-zero-duration",
-            Some(999),
-            Some(0),
-            None,
-            true,
-            true,
-            ended,
-        )
-        .await;
-        insert(
-            &pool,
-            "z-no-duration",
-            Some(999),
-            None,
-            None,
-            true,
-            true,
-            ended,
-        )
-        .await;
-        let rows = recent_average_throughputs(&pool, &["a".into()], 20)
-            .await
-            .unwrap();
-        assert_eq!(rows, vec![("a".into(), Some(50.0))]);
-    }
 }

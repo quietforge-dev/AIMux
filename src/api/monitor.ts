@@ -18,7 +18,9 @@ export type MonitorItem = {
   multiplier: number;
   priority: number;
   monitor_average_duration_ms?: number;
-  recent_average_throughput?: number | null;
+  recent_200_avg_first_token_ms?: number | null;
+  recent_200_avg_throughput?: number | null;
+  recent_200_request_count?: number;
   records: MonitorRecord[];
   model?: string;
 };

@@ -25,7 +25,7 @@
     </div>
 
     <el-divider />
-    <h3>启用账号今日统计</h3>
+    <h3>启用账号今日统计 / 近200次请求质量</h3>
     <el-table
       :key="tableKey"
       :data="accounts"
@@ -100,27 +100,14 @@
       >
         <template #default="{ row }">{{ rate(row.cache_rate) }}</template>
       </el-table-column>
-      <el-table-column
-        column-key="recentCacheRate"
-        label="最近20次缓存率"
-        :width="columnWidth('recentCacheRate')"
-        min-width="150"
-      >
-        <template #default="{ row }">
-          <el-tooltip
-            :content="`今日最近 ${row.recent_cache_count} 条有效使用记录，按输入Token加权计算`"
-            placement="top"
-          >
-            <span>{{ rate(row.recent_cache_rate) }}</span>
-          </el-tooltip>
-        </template>
-      </el-table-column>
+      <AccountRecentMetricsColumns :column-width="columnWidth" />
     </el-table>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import AccountRecentMetricsColumns from '../../components/accounts/AccountRecentMetricsColumns.vue';
 import { usageApi, type Statistics, type TokenSummary } from '../../api/usage';
 import { formatToken } from '../../utils/token';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';

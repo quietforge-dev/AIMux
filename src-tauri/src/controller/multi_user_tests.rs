@@ -111,7 +111,9 @@ async fn stored_usage_metrics_reads_writes_averages_and_api_remain_user_scoped()
         let mut row = usage(id, account, input);
         row.cached_tokens = Some(cached);
         row.output_tokens = Some(output);
-        usage_service::create(db, row).await.unwrap();
+        usage_service::create(db, row, &Default::default())
+            .await
+            .unwrap();
     }
     assert!(usage_service::finish_stream(
         &b.pool,
@@ -123,32 +125,40 @@ async fn stored_usage_metrics_reads_writes_averages_and_api_remain_user_scoped()
         Some(200),
         None,
         None,
-        (Some(1), Some(1), Some(2), Some(0))
+        (Some(1), Some(1), Some(2), Some(0)),
+        &b.account_metrics
     )
     .await
     .is_err());
-    assert!(
-        usage_service::create(&b.pool, usage("forged-metrics", &aa.id, 1))
-            .await
-            .is_err()
-    );
+    assert!(usage_service::create(
+        &b.pool,
+        usage("forged-metrics", &aa.id, 1),
+        &b.account_metrics
+    )
+    .await
+    .is_err());
     assert!(usage_service::detail(&b.pool, "metrics-A")
         .await
         .unwrap()
         .is_none());
-    let rows = usage_dao::recent_average_throughputs(&b.pool, &[aa.id.clone(), bb.id.clone()], 20)
+    crate::dao::account_metrics_dao::refresh(&b.pool, &aa.id)
         .await
         .unwrap();
-    assert_eq!(rows, vec![(bb.id.clone(), Some(20.0))]);
-    let recent = usage_dao::recent_cache_rates_by_account(
-        &b.pool,
-        "2026-10-20T00:00:00Z",
-        "2026-10-21T00:00:00Z",
-        20,
-    )
-    .await
-    .unwrap();
-    assert_eq!(recent, vec![(bb.id.clone(), Some(0.1), 1)]);
+    assert_eq!(
+        account_dao::get(&a.pool, &aa.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .recent_200_request_count,
+        0
+    );
+    crate::dao::account_metrics_dao::refresh(&b.pool, &bb.id)
+        .await
+        .unwrap();
+    let recent = account_dao::get(&b.pool, &bb.id).await.unwrap().unwrap();
+    assert_eq!(recent.recent_200_avg_throughput, Some(20.0));
+    assert_eq!(recent.recent_200_avg_cache_rate, Some(0.1));
+    assert_eq!(recent.recent_200_request_count, 1);
     let original = usage_service::detail(&a.pool, "metrics-A")
         .await
         .unwrap()
@@ -193,6 +203,138 @@ async fn stored_usage_metrics_reads_writes_averages_and_api_remain_user_scoped()
     assert_eq!(list["total"], json!(1));
     assert_eq!(list["items"][0]["id"], json!("metrics-B"));
     assert_eq!(list["items"][0]["cache_rate"], json!(0.1));
+}
+
+#[tokio::test]
+async fn recent_account_metrics_workers_and_three_page_apis_are_user_isolated() {
+    use crate::{dao::account_metrics_dao, service::usage_service};
+    let s = setup().await;
+    let (user, _) = colleague(&s).await;
+    let a = s
+        .user_state(&user_dao::get(&s.pool, "local").await.unwrap())
+        .await
+        .unwrap();
+    let b = s.user_state(&user).await.unwrap();
+    let aa = create_account(&a.pool, "rolling-A").await;
+    let bb = create_account(&b.pool, "rolling-B").await;
+    for (state, id, account, cached, output) in [
+        (&a, "a-rolling", &aa.id, 0, 10),
+        (&b, "b-rolling", &bb.id, 80, 90),
+    ] {
+        let mut row = usage(id, account, 100);
+        row.stream = true;
+        row.cached_tokens = Some(cached);
+        row.output_tokens = Some(output);
+        usage_service::create(&state.pool, row, &state.account_metrics)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        account_metrics_dao::account_ids(&b.pool).await.unwrap(),
+        vec![bb.id.clone()]
+    );
+    // Even a foreign account ID accidentally queued in B's runtime cannot update A.
+    b.account_metrics.request(&aa.id).await;
+    let worker_b = tokio::spawn(crate::background::account_metrics_task::run(
+        b.pool.clone(),
+        b.account_metrics.clone(),
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if account_dao::get(&b.pool, &bb.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .recent_200_request_count
+                == 1
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    account_metrics_dao::refresh(&b.pool, &aa.id).await.unwrap();
+    assert_eq!(
+        account_dao::get(&a.pool, &aa.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .recent_200_request_count,
+        0
+    );
+    // Simulate a pre-existing corrupt reference to prove the inner aggregation
+    // filters tenant ownership too, independently of the normal insert guard.
+    sqlx::query("DROP TRIGGER usage_records_account_owner_insert")
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    let corrupt = usage("legacy-corrupt-reference", &aa.id, 100);
+    usage_service::create(&b.pool, corrupt, &b.account_metrics)
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER usage_records_account_owner_insert BEFORE INSERT ON usage_records WHEN NEW.account_id IS NOT NULL AND EXISTS(SELECT 1 FROM accounts WHERE id=NEW.account_id AND user_id<>NEW.user_id) BEGIN SELECT RAISE(ABORT,'account owner mismatch'); END;")
+        .execute(&s.pool).await.unwrap();
+    let worker_a = tokio::spawn(crate::background::account_metrics_task::run(
+        a.pool.clone(),
+        a.account_metrics.clone(),
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if account_dao::get(&a.pool, &aa.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .recent_200_request_count
+                == 1
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let actual_a = account_dao::get(&a.pool, &aa.id).await.unwrap().unwrap();
+    let actual_b = account_dao::get(&b.pool, &bb.id).await.unwrap().unwrap();
+    assert_eq!(actual_a.recent_200_avg_cache_rate, Some(0.0));
+    assert_eq!(actual_b.recent_200_avg_cache_rate, Some(0.8));
+    assert_eq!(actual_b.recent_200_avg_first_token_ms, Some(100.0));
+    assert_eq!(actual_b.recent_200_avg_throughput, Some(100.0));
+    let session = login(&s, "colleague", "colleague-password").await;
+    for endpoint in [
+        "/api/accounts",
+        "/api/usage/statistics",
+        "/api/monitor/records",
+    ] {
+        let (status, body) = call(&s, Method::GET, endpoint, Some(&session), Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        let items = if endpoint == "/api/usage/statistics" {
+            &body["accounts_today"]
+        } else {
+            &body["items"]
+        };
+        assert_eq!(items.as_array().unwrap().len(), 1);
+        let item = &items[0];
+        assert_eq!(
+            item[if endpoint == "/api/accounts" {
+                "id"
+            } else {
+                "account_id"
+            }],
+            bb.id
+        );
+        assert_eq!(item["recent_200_request_count"], 1);
+        assert_eq!(item["recent_200_avg_throughput"], 100.0);
+        assert_eq!(item["recent_200_avg_first_token_ms"], 100.0);
+        if endpoint != "/api/monitor/records" {
+            assert_eq!(item["recent_200_avg_cache_rate"], 0.8);
+            assert_eq!(item["recent_200_success_rate"], 1.0);
+        }
+    }
+    worker_a.abort();
+    worker_b.abort();
 }
 
 #[tokio::test]

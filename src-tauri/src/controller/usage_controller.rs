@@ -70,6 +70,6 @@ async fn cleanup(
     Query(q): Query<CleanupQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     Ok(Json(
-        serde_json::json!({"deleted":usage_service::cleanup(&s.pool, q.days.unwrap_or(7)).await?}),
+        serde_json::json!({"deleted":usage_service::cleanup(&s.pool, q.days.unwrap_or(7), &s.account_metrics).await?}),
     ))
 }

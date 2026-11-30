@@ -52,9 +52,10 @@ async fn migrate_from(desktop_with_metrics: bool) {
             .unwrap();
     assert_eq!(snapshot, (owner.into(), 100, 200));
     if !desktop_with_metrics {
-        assert_eq!(guards_before, guards(&pool).await);
+        let after = guards(&pool).await;
+        assert!(guards_before.iter().all(|guard| after.contains(guard)));
     }
-    assert_eq!(guards(&pool).await.len(), 14); // Nine indexes and five triggers.
+    assert_eq!(guards(&pool).await.len(), 16); // Eleven indexes and five triggers.
     if desktop_with_metrics {
         sqlx::query("INSERT INTO users(id,username,password_hash,role,created_at,updated_at) VALUES('other','other','','user','old','old')").execute(&pool).await.unwrap();
     }

@@ -79,6 +79,12 @@ pub struct AccountView {
     pub total_requests: i64,
     pub total_tokens: i64,
     pub monitor_average_duration_ms: Option<i64>,
+    pub recent_200_success_rate: Option<f64>,
+    pub recent_200_avg_first_token_ms: Option<f64>,
+    pub recent_200_avg_duration_ms: Option<f64>,
+    pub recent_200_avg_cache_rate: Option<f64>,
+    pub recent_200_avg_throughput: Option<f64>,
+    pub recent_200_request_count: i64,
     pub created_at: String,
     pub updated_at: String,
 }
