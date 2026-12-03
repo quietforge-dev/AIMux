@@ -10,7 +10,7 @@ use std::sync::Arc;
 struct Q {
     pub offset: Option<i64>,
     pub limit: Option<i64>,
-    pub account_id: Option<String>,
+    pub account_name: Option<String>,
     pub model: Option<String>,
     #[serde(rename = "type")]
     pub kind: Option<String>,
@@ -38,7 +38,7 @@ async fn list(
                 &s.pool,
                 q.offset.unwrap_or(0),
                 q.limit.unwrap_or(20),
-                q.account_id.as_deref(),
+                q.account_name.as_deref(),
                 q.model.as_deref(),
                 q.kind.as_deref(),
                 q.success,

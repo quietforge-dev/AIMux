@@ -2,9 +2,9 @@
   <el-form inline class="usage-filter" @submit.prevent="emit('query')">
     <el-form-item label="筛选" class="filter-label">
       <el-input
-        v-model="filters.account_id"
+        v-model="filters.account_name"
         class="account-filter"
-        placeholder="账号 ID"
+        placeholder="账号名称"
         clearable
       />
     </el-form-item>

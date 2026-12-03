@@ -2,6 +2,38 @@ use super::*;
 use serde_json::json;
 
 #[tokio::test]
+async fn usage_records_filter_by_partial_account_name_and_escape_like_wildcards() {
+    let pool = pool().await;
+    for (id, name) in [
+        ("mdkj-1", "Mdkj-004"),
+        ("mdkj-2", "Mdkj-004 backup"),
+        ("other", "Other account"),
+        ("literal-percent", "Mdkj-100%"),
+    ] {
+        let mut row = record(id, false, Some("2026-12-03T02:00:00Z"), true);
+        row.account_name = Some(name.into());
+        create(&pool, row, &Default::default()).await.unwrap();
+    }
+
+    let matches = list(&pool, 0, 20, Some("Mdkj-004"), None, None, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(matches.total, 2);
+    assert_eq!(matches.summary.request_count, 2);
+    assert!(matches.items.iter().all(|item| item
+        .account_name
+        .as_deref()
+        .unwrap()
+        .contains("Mdkj-004")));
+
+    let literal_percent = list(&pool, 0, 20, Some("100%"), None, None, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(literal_percent.total, 1);
+    assert_eq!(literal_percent.items[0].id, "literal-percent");
+}
+
+#[tokio::test]
 async fn account_snapshots_average_saved_metrics_without_recalculating() {
     let pool = pool().await;
     let account = crate::dao::account_dao::create(&pool, serde_json::from_value(json!({

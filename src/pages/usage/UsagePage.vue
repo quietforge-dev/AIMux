@@ -186,7 +186,7 @@ const total = ref(0);
 const page = ref(1);
 const loading = ref(false);
 const filters = reactive<UsageFilterState>({
-  account_id: '',
+  account_name: '',
   model: '',
   kind: '',
   success: undefined as boolean | undefined,
@@ -233,7 +233,7 @@ const query = () => {
     offset: String((page.value - 1) * PAGE_SIZE),
     limit: String(PAGE_SIZE),
   });
-  if (filters.account_id.trim()) params.set('account_id', filters.account_id.trim());
+  if (filters.account_name.trim()) params.set('account_name', filters.account_name.trim());
   if (filters.model.trim()) params.set('model', filters.model.trim());
   if (filters.kind) params.set('type', filters.kind);
   if (filters.success !== undefined) params.set('success', String(filters.success));
@@ -268,7 +268,7 @@ const queryFromFirstPage = () => {
 };
 
 const reset = () => {
-  filters.account_id = '';
+  filters.account_name = '';
   filters.model = '';
   filters.kind = '';
   filters.success = undefined;
