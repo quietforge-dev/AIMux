@@ -1,6 +1,6 @@
 [package]
 name = "aimux"
-version = "0.3.28"
+version = "0.3.29"
 description = "AIMux gateway and Tauri desktop application"
 authors = ["quietforge-dev"]
 edition = "2021"
