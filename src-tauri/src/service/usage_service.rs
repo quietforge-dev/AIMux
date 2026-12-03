@@ -86,7 +86,7 @@ pub async fn list(
     pool: &UserDb,
     offset: i64,
     limit: i64,
-    account_id: Option<&str>,
+    account_name: Option<&str>,
     model: Option<&str>,
     kind: Option<&str>,
     success: Option<bool>,
@@ -98,7 +98,7 @@ pub async fn list(
         pool,
         offset.max(0),
         limit.clamp(1, 200),
-        account_id,
+        account_name,
         model,
         kind,
         success,
@@ -109,7 +109,7 @@ pub async fn list(
     .await?;
     let summary = summary(
         pool,
-        account_id,
+        account_name,
         model,
         kind,
         success,
@@ -126,7 +126,7 @@ pub async fn list(
 }
 async fn summary(
     pool: &UserDb,
-    account_id: Option<&str>,
+    account_name: Option<&str>,
     model: Option<&str>,
     kind: Option<&str>,
     success: Option<bool>,
@@ -136,7 +136,7 @@ async fn summary(
 ) -> Result<UsageSummary, AppError> {
     let (count, ok, avg, tokens) = usage_dao::summary(
         pool,
-        account_id,
+        account_name,
         model,
         kind,
         success,

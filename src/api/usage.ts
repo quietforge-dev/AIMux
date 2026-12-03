@@ -28,7 +28,7 @@ export type UsageRecord = {
   attempts?: number;
 };
 export type UsageFilterState = {
-  account_id: string;
+  account_name: string;
   model: string;
   kind: string;
   reasoning_effort: string;

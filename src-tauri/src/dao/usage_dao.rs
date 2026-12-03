@@ -3,7 +3,7 @@ use crate::{error::AppError, model::usage_record::UsageRecord};
 
 struct UsageFilter<'a> {
     user_id: &'a str,
-    account_id: Option<&'a str>,
+    account_name: Option<&'a str>,
     model: Option<&'a str>,
     kind: Option<&'a str>,
     success: Option<bool>,
@@ -16,9 +16,9 @@ impl<'a> UsageFilter<'a> {
     fn where_clause(&self) -> (String, Vec<String>) {
         let mut where_sql = String::from(" WHERE user_id=?");
         let mut values = vec![self.user_id.to_owned()];
-        if let Some(value) = self.account_id {
-            where_sql.push_str(" AND account_id=?");
-            values.push(value.into());
+        if let Some(value) = self.account_name {
+            where_sql.push_str(" AND account_name LIKE ? ESCAPE '\\'");
+            values.push(format!("%{}%", escape_like_pattern(value)));
         }
         if let Some(value) = self.model {
             where_sql.push_str(" AND model=?");
@@ -50,6 +50,13 @@ impl<'a> UsageFilter<'a> {
         }
         (where_sql, values)
     }
+}
+
+fn escape_like_pattern(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 pub async fn create(pool: &UserDb, r: &UsageRecord) -> Result<(), AppError> {
@@ -96,7 +103,7 @@ pub async fn list(
     pool: &UserDb,
     offset: i64,
     limit: i64,
-    account_id: Option<&str>,
+    account_name: Option<&str>,
     model: Option<&str>,
     kind: Option<&str>,
     success: Option<bool>,
@@ -106,7 +113,7 @@ pub async fn list(
 ) -> Result<(Vec<UsageRecord>, i64), AppError> {
     let filter = UsageFilter {
         user_id: pool.user_id(),
-        account_id,
+        account_name,
         model,
         kind,
         success,
@@ -142,7 +149,7 @@ pub async fn get(pool: &UserDb, id: &str) -> Result<Option<UsageRecord>, AppErro
 }
 pub async fn summary(
     pool: &UserDb,
-    account_id: Option<&str>,
+    account_name: Option<&str>,
     model: Option<&str>,
     kind: Option<&str>,
     success: Option<bool>,
@@ -152,7 +159,7 @@ pub async fn summary(
 ) -> Result<(i64, i64, f64, i64), AppError> {
     let filter = UsageFilter {
         user_id: pool.user_id(),
-        account_id,
+        account_name,
         model,
         kind,
         success,
