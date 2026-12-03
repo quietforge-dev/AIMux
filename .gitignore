@@ -15,8 +15,10 @@ vite.config.d.ts
 *.db
 *.log
 src-tauri/keys/
+scripts/deploy_linux.py
 .workbuddy/
 .venv/
 aimux.egg-info/
 docs/remark.txt
 scripts/deploy_linux.py
+scripts/clash-verge-japan-auto.js
