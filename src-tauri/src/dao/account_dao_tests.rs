@@ -55,6 +55,22 @@ async fn selected(pool: &SqlitePool, model: Option<&str>, kind: &str) -> String 
 }
 
 #[tokio::test]
+async fn timed_disable_accepts_one_three_and_seven_day_durations() {
+    let pool = pool().await;
+    for duration in [24, 72, 168] {
+        assert!(
+            set_status(&pool, "missing-account", "disabled", Some(duration))
+                .await
+                .is_ok()
+        );
+    }
+
+    assert!(set_status(&pool, "missing-account", "disabled", Some(48))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 async fn super_priority_overrides_cost_and_score_but_preserves_normal_monitor_comparison() {
     let pool = pool().await;
     let ordinary = account(

@@ -277,12 +277,12 @@ pub async fn set_status(
         "active" => None,
         "disabled" => match duration_hours {
             None => None,
-            Some(hours) if matches!(hours, 1 | 3 | 12) => {
+            Some(hours) if matches!(hours, 1 | 3 | 12 | 24 | 72 | 168) => {
                 Some(unix_now_millis() + hours * 60 * 60 * 1000)
             }
             Some(_) => {
                 return Err(AppError::BadRequest(
-                    "禁用时长只能是 1、3、12 小时或永久禁用".into(),
+                    "禁用时长只能是 1、3、12 小时，1、3、7 天或永久禁用".into(),
                 ))
             }
         },

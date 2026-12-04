@@ -40,7 +40,11 @@ export const accountsApi = {
   update: (id: string, v: unknown) => put<Account>(`/api/accounts/${id}`, v),
   remove: (id: string) => del<void>(`/api/accounts/${id}`),
   toggle: (id: string) => post<Account>(`/api/accounts/${id}/toggle-status`),
-  setStatus: (id: string, status: 'active' | 'disabled', duration_hours?: 1 | 3 | 12) =>
+  setStatus: (
+    id: string,
+    status: 'active' | 'disabled',
+    duration_hours?: 1 | 3 | 12 | 24 | 72 | 168,
+  ) =>
     post<Account>(`/api/accounts/${id}/set-status`, {
       status,
       duration_hours: status === 'disabled' ? (duration_hours ?? null) : null,

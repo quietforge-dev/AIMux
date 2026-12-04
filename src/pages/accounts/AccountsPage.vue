@@ -168,6 +168,9 @@
             <el-option label="1 小时" value="1" />
             <el-option label="3 小时" value="3" />
             <el-option label="12 小时" value="12" />
+            <el-option label="1 天" value="24" />
+            <el-option label="3 天" value="72" />
+            <el-option label="7 天" value="168" />
           </el-select>
         </el-form-item>
       </el-form>
@@ -240,7 +243,7 @@ const statusFilter = ref<'all' | Account['status']>('active');
 const nameFilter = ref('');
 const typeFilter = ref<Account['type']>();
 const disableDialog = ref(false);
-const disableDuration = ref<'permanent' | '1' | '3' | '12'>('permanent');
+const disableDuration = ref<'permanent' | '1' | '3' | '12' | '24' | '72' | '168'>('24');
 const statusSaving = ref(false);
 const disablingAccount = ref<Account>();
 const modelProviders = computed(
@@ -455,7 +458,7 @@ const save = async (payload: Record<string, unknown>) => {
 const toggle = async (row: Account) => {
   if (row.status === 'active') {
     disablingAccount.value = row;
-    disableDuration.value = 'permanent';
+    disableDuration.value = '24';
     disableDialog.value = true;
     return;
   }
@@ -477,11 +480,13 @@ const confirmDisable = async () => {
     const duration =
       disableDuration.value === 'permanent'
         ? undefined
-        : (Number(disableDuration.value) as 1 | 3 | 12);
+        : (Number(disableDuration.value) as 1 | 3 | 12 | 24 | 72 | 168);
     await accountsApi.setStatus(row.id, 'disabled', duration);
     disableDialog.value = false;
     await load();
-    ElMessage.success(duration ? `账号已禁用 ${duration} 小时` : '账号已永久禁用');
+    const durationLabel =
+      duration && duration >= 24 ? `${duration / 24} 天` : duration ? `${duration} 小时` : '';
+    ElMessage.success(duration ? `账号已禁用 ${durationLabel}` : '账号已永久禁用');
   } catch (error) {
     ElMessage.error(String(error));
   } finally {
