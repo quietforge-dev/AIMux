@@ -98,7 +98,9 @@
         :width="columnWidth('cacheRate')"
         min-width="100"
       >
-        <template #default="{ row }">{{ rate(row.cache_rate) }}</template>
+        <template #default="{ row }">
+          <CacheRateEstimateCell :account="row" :prices="data?.cache_rate_reference_prices" />
+        </template>
       </el-table-column>
       <AccountRecentMetricsColumns :column-width="columnWidth" />
     </el-table>
@@ -108,7 +110,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import AccountRecentMetricsColumns from '../../components/accounts/AccountRecentMetricsColumns.vue';
+import CacheRateEstimateCell from '../../components/statistics/CacheRateEstimateCell.vue';
 import { usageApi, type Statistics, type TokenSummary } from '../../api/usage';
+import { formatMetricRate } from '../../utils/accountMetrics';
 import { formatToken } from '../../utils/token';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
 
@@ -150,8 +154,7 @@ const load = async () => {
   }
 };
 
-const rate = (value: number | null | undefined) =>
-  value == null ? '-' : `${(value * 100).toFixed(2)}%`;
+const rate = formatMetricRate;
 
 onMounted(load);
 </script>
