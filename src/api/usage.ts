@@ -59,18 +59,33 @@ export type TokenSummary = {
   total_tokens: number;
   cache_rate: number | null;
 };
+export type CacheRateReferencePrices = {
+  input_per_million: number;
+  cached_input_per_million: number;
+  output_per_million: number;
+};
+export type CacheRateEstimate = {
+  output_input_ratio: number;
+  current_cost_per_million: number;
+  target_multipliers: Array<{
+    multiplier: number;
+    required_cache_rate: number | null;
+    hypothetical: boolean;
+  }>;
+};
+export type StatisticsAccountToday = TokenSummary &
+  AccountRecentMetrics & {
+    account_id: string;
+    account_name: string;
+    account_type: string;
+    multiplier: number;
+    priority: number;
+    cache_rate_estimate: CacheRateEstimate | null;
+  };
 export type Statistics = {
   total: TokenSummary;
   yesterday: TokenSummary;
   today: TokenSummary;
-  accounts_today: Array<
-    TokenSummary &
-      AccountRecentMetrics & {
-        account_id: string;
-        account_name: string;
-        account_type: string;
-        multiplier: number;
-        priority: number;
-      }
-  >;
+  accounts_today: StatisticsAccountToday[];
+  cache_rate_reference_prices: CacheRateReferencePrices;
 };

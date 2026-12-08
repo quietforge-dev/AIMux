@@ -8,6 +8,8 @@ use crate::{
 use chrono::{Local, Utc};
 use std::collections::HashMap;
 
+use super::cache_rate_estimator;
+
 pub async fn tokens(pool: &UserDb) -> Result<serde_json::Value, AppError> {
     let (start_today, end_today) = local_today_utc_range();
     let yesterday_date = start_today
@@ -35,11 +37,18 @@ pub async fn tokens(pool: &UserDb) -> Result<serde_json::Value, AppError> {
         let s = account_summaries
             .remove(&account.id)
             .unwrap_or_else(|| summary(0, 0, 0, 0));
+        let cache_rate_estimate = cache_rate_estimator::estimate(
+            account.multiplier,
+            s.input_tokens,
+            s.output_tokens,
+            s.cache_rate,
+        );
         account_today.push(serde_json::json!({
             "account_id":account.id,"account_name":account.name,"account_type":account.r#type,
             "multiplier":account.multiplier,"priority":account.priority,
             "input_tokens":s.input_tokens,"output_tokens":s.output_tokens,
             "cached_tokens":s.cached_tokens,"total_tokens":s.total_tokens,"cache_rate":s.cache_rate,
+            "cache_rate_estimate":cache_rate_estimate,
             "recent_200_success_rate":account.recent_200_success_rate,
             "recent_200_avg_first_token_ms":account.recent_200_avg_first_token_ms,
             "recent_200_avg_duration_ms":account.recent_200_avg_duration_ms,
@@ -48,9 +57,13 @@ pub async fn tokens(pool: &UserDb) -> Result<serde_json::Value, AppError> {
             "recent_200_request_count":account.recent_200_request_count
         }));
     }
-    Ok(
-        serde_json::json!({"total":total,"yesterday":yesterday,"today":today_summary,"accounts_today":account_today}),
-    )
+    Ok(serde_json::json!({
+        "total": total,
+        "yesterday": yesterday,
+        "today": today_summary,
+        "accounts_today": account_today,
+        "cache_rate_reference_prices": cache_rate_estimator::REFERENCE_PRICES,
+    }))
 }
 async fn range(
     pool: &UserDb,
