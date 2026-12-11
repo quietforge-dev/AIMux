@@ -12,8 +12,8 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
         ("低缓存率", settings.low_cache_priority_penalty),
         ("连续首字慢", settings.slow_first_token_priority_penalty),
     ] {
-        if !(1..=3).contains(&penalty) {
-            return Err(format!("{name}优先级扣减数必须为 1 到 3"));
+        if !(1..=8).contains(&penalty) {
+            return Err(format!("{name}优先级扣减数必须为 1 到 8"));
         }
     }
     if !(1..=1000).contains(&settings.low_cache_consecutive) {
@@ -167,8 +167,8 @@ mod tests {
     }
 
     #[test]
-    fn priority_penalties_accept_only_one_to_three() {
-        for value in [0, 1, 2, 3, 4] {
+    fn priority_penalties_accept_only_one_to_eight() {
+        for value in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
             for field in 0..5 {
                 let mut settings = Settings::default();
                 match field {
@@ -178,7 +178,7 @@ mod tests {
                     3 => settings.low_cache_priority_penalty = value,
                     _ => settings.slow_first_token_priority_penalty = value,
                 }
-                assert_eq!(validate(&settings).is_ok(), (1..=3).contains(&value));
+                assert_eq!(validate(&settings).is_ok(), (1..=8).contains(&value));
             }
         }
     }
