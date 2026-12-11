@@ -16,7 +16,9 @@ use crate::{
     error::AppError,
     gateway::dto,
     model::usage_record::UsageRecord,
-    service::{account_service, model_service, scheduler_service},
+    service::{
+        account_service, model_service, scheduler_service, usage_metrics_service::UsageMetrics,
+    },
     upstream::{error::response_body, first_token::FirstTokenDeadline},
     utils::time::{elapsed_millis, utc_datetime_string, utc_now_string},
 };
@@ -304,7 +306,7 @@ pub async fn forward(
             let stream_record_id = stream_record.id.clone();
             let stream_record_id =
                 match super::usage_service::create(pool, stream_record, account_metrics).await {
-                    Ok(()) => Some(stream_record_id),
+                    Ok(_) => Some(stream_record_id),
                     Err(error) => {
                         tracing::error!(
                             trace_id = %trace_id,
@@ -405,7 +407,7 @@ pub async fn forward(
                 } else {
                     Some("stream_read_error")
                 };
-                let persisted = if let Some(id) = stream_record_id.as_deref() {
+                let metrics = if let Some(id) = stream_record_id.as_deref() {
                     match super::usage_service::finish_stream(
                         &pool_for_stream,
                         id,
@@ -421,7 +423,7 @@ pub async fn forward(
                     )
                     .await
                     {
-                        Ok(()) => {
+                        Ok(metrics) => {
                             if let Some(total) = tokens.2 {
                                 if let Err(error) = account_dao::add_total_tokens(
                                     &pool_for_stream,
@@ -438,7 +440,7 @@ pub async fn forward(
                                     );
                                 }
                             }
-                            true
+                            Some(metrics)
                         }
                         Err(error) => {
                             tracing::error!(
@@ -447,49 +449,53 @@ pub async fn forward(
                                 %error,
                                 "流式使用记录更新失败"
                             );
-                            false
+                            None
                         }
                     }
-                } else if let Err(error) = record(
-                    &pool_for_stream,
-                    &account_metrics_for_stream,
-                    &trace_for_stream,
-                    &account_for_stream,
-                    model_for_stream.as_deref(),
-                    &endpoint_for_stream,
-                    true,
-                    success,
-                    Some(status_for_stream),
-                    error_code,
-                    error_message,
-                    attempt,
-                    started_for_stream,
-                    first_token_ms,
-                    reasoning_for_stream.as_deref(),
-                    Some(tokens),
-                )
-                .await
-                {
-                    tracing::error!(%error, "流式使用记录写入失败");
-                    false
                 } else {
-                    true
+                    match record(
+                        &pool_for_stream,
+                        &account_metrics_for_stream,
+                        &trace_for_stream,
+                        &account_for_stream,
+                        model_for_stream.as_deref(),
+                        &endpoint_for_stream,
+                        true,
+                        success,
+                        Some(status_for_stream),
+                        error_code,
+                        error_message,
+                        attempt,
+                        started_for_stream,
+                        first_token_ms,
+                        reasoning_for_stream.as_deref(),
+                        Some(tokens),
+                    )
+                    .await
+                    {
+                        Ok(metrics) => Some(metrics),
+                        Err(error) => {
+                            tracing::error!(%error, "流式使用记录写入失败");
+                            None
+                        }
+                    }
                 };
-                if persisted && success {
+                if let Some(metrics) = metrics.filter(|_| success) {
                     if let Err(error) = cache_priority_for_stream
                         .lock()
                         .await
-                        .finish_success(
+                        .finish_success_with_throughput(
                             &pool_for_stream,
                             &account_for_stream.id,
                             cache_ticket.as_ref(),
                             tokens.0,
                             tokens.3,
                             first_token_ms,
+                            metrics.throughput,
                         )
                         .await
                     {
-                        tracing::error!(account_id = %account_for_stream.id, %error, "流式请求更新缓存策略优先级失败");
+                        tracing::error!(account_id = %account_for_stream.id, %error, "流式请求更新策略优先级失败");
                     }
                 } else {
                     cache_priority_for_stream
@@ -568,7 +574,7 @@ pub async fn forward(
         };
         let payload = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
         let tokens = dto::usage(&payload);
-        record(
+        let metrics = record(
             pool,
             account_metrics,
             &trace_id,
@@ -590,7 +596,15 @@ pub async fn forward(
         cache_priority
             .lock()
             .await
-            .success(pool, &account.id, cache_ticket.as_ref(), tokens.0, tokens.3)
+            .finish_success_with_throughput(
+                pool,
+                &account.id,
+                cache_ticket.as_ref(),
+                tokens.0,
+                tokens.3,
+                None,
+                metrics.throughput,
+            )
             .await?;
         return Response::builder()
             .status(status)
@@ -636,7 +650,7 @@ async fn record(
     first_token_ms: Option<i64>,
     reasoning_effort: Option<&str>,
     tokens: Option<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)>,
-) -> Result<(), AppError> {
+) -> Result<UsageMetrics, AppError> {
     let (input, output, total, cached) = tokens.unwrap_or((None, None, None, None));
     let duration_ms = elapsed_millis(started);
     let ended_at = utc_now_string();
@@ -668,11 +682,11 @@ async fn record(
         client_ip: None,
         attempts: attempt,
     };
-    super::usage_service::create(pool, record, account_metrics).await?;
+    let metrics = super::usage_service::create(pool, record, account_metrics).await?;
     if let Some(tokens) = total {
         account_dao::add_total_tokens(pool, &account.id, tokens).await?;
     }
-    Ok(())
+    Ok(metrics)
 }
 
 fn started_at(started: Instant) -> String {

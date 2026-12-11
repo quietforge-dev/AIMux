@@ -17,6 +17,10 @@ export type Settings = {
   slow_first_token_consecutive: number;
   slow_first_token_threshold_seconds: number;
   slow_first_token_priority_penalty: number;
+  throughput_average_enabled: boolean;
+  throughput_average_window: number;
+  throughput_average_threshold: number;
+  throughput_average_priority_penalty: number;
   upstream_proxy_enabled: boolean;
   upstream_proxy_url: string;
   monitoring_enabled: boolean;

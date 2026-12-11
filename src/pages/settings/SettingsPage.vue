@@ -260,6 +260,46 @@
           首字达标、请求失败或缺少首字数据会清零。与缓存率策略独立计数；任一策略判定表现不佳，本次不加分，两项同时触发时合并扣减，最低为
           0。 计数仅保存在当前进程内存中，重启或修改本策略后清零；不影响上方首字超时配置。
         </p>
+        <el-divider content-position="left">近 N 次平均吞吐量扣减</el-divider>
+        <el-form-item label="启用吞吐量策略">
+          <el-switch v-model="form.throughput_average_enabled" />
+        </el-form-item>
+        <div class="priority-row">
+          <el-form-item label="最近请求次数" prop="throughput_average_window">
+            <el-input-number
+              v-model="form.throughput_average_window"
+              :min="1"
+              :max="1000"
+              :precision="0"
+              step-strictly
+              :disabled="!form.throughput_average_enabled"
+            />
+          </el-form-item>
+          <el-form-item label="平均吞吐量低于（Token/秒）" prop="throughput_average_threshold">
+            <el-input-number
+              v-model="form.throughput_average_threshold"
+              :min="0.01"
+              :max="100000"
+              :precision="2"
+              :step="1"
+              :disabled="!form.throughput_average_enabled"
+            />
+          </el-form-item>
+          <el-form-item label="优先级扣减数" prop="throughput_average_priority_penalty">
+            <el-input-number
+              v-model="form.throughput_average_priority_penalty"
+              :min="1"
+              :max="8"
+              :precision="0"
+              step-strictly
+              :disabled="!form.throughput_average_enabled"
+            />
+          </el-form-item>
+        </div>
+        <p class="priority-help">
+          每个账号在内存中保留最近设定次数的真实网关请求吞吐量；窗口满后计算有效吞吐量平均值，低于阈值时扣减一次，持续低于期间不重复扣减，恢复达标后重新触发。失败或无效吞吐量占窗口位置但不按
+          0 参与平均。重启或修改策略后重新积累，账号测试和定时监控不参与。
+        </p>
       </el-form>
     </el-card>
   </div>
@@ -352,6 +392,10 @@ const form = reactive<Settings>({
   slow_first_token_consecutive: 5,
   slow_first_token_threshold_seconds: 10,
   slow_first_token_priority_penalty: 2,
+  throughput_average_enabled: false,
+  throughput_average_window: 20,
+  throughput_average_threshold: 10,
+  throughput_average_priority_penalty: 2,
   upstream_proxy_enabled: false,
   upstream_proxy_url: 'http://127.0.0.1:7890',
   monitoring_enabled: true,
@@ -379,6 +423,18 @@ const priorityRules: FormRules<Settings> = {
   request_failure_priority_penalty: [penaltyRule],
   low_cache_priority_penalty: [penaltyRule],
   slow_first_token_priority_penalty: [penaltyRule],
+  throughput_average_priority_penalty: [penaltyRule],
+  throughput_average_window: [{ ...penaltyRule, max: 1000, message: '请输入 1 到 1000 的整数' }],
+  throughput_average_threshold: [
+    {
+      type: 'number',
+      required: true,
+      min: 0.01,
+      max: 100000,
+      message: '请输入 0.01 到 100000 的吞吐量阈值',
+      trigger: 'change',
+    },
+  ],
   slow_first_token_consecutive: [{ ...penaltyRule, max: 1000, message: '请输入 1 到 1000 的整数' }],
   slow_first_token_threshold_seconds: [
     { ...penaltyRule, max: 86400, message: '请输入 1 到 86400 的整数' },

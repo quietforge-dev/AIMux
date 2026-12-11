@@ -15,7 +15,7 @@ pub async fn create(
     pool: &UserDb,
     mut record: UsageRecord,
     updater: &AccountMetricsUpdater,
-) -> Result<(), AppError> {
+) -> Result<UsageMetrics, AppError> {
     let metrics = UsageMetrics::calculate(
         record.ended_at.as_deref(),
         record.success,
@@ -34,7 +34,7 @@ pub async fn create(
             updater.request(account_id).await;
         }
     }
-    Ok(())
+    Ok(metrics)
 }
 
 pub async fn finish_stream(
@@ -49,7 +49,7 @@ pub async fn finish_stream(
     error_message: Option<&str>,
     tokens: (Option<i64>, Option<i64>, Option<i64>, Option<i64>),
     updater: &AccountMetricsUpdater,
-) -> Result<(), AppError> {
+) -> Result<UsageMetrics, AppError> {
     let metrics = UsageMetrics::calculate(
         Some(ended_at),
         success,
@@ -79,7 +79,7 @@ pub async fn finish_stream(
     if let Some(account_id) = account_id.as_deref() {
         updater.request(account_id).await;
     }
-    Ok(())
+    Ok(metrics)
 }
 
 pub async fn list(

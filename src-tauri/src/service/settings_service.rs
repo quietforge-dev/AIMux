@@ -11,6 +11,10 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
         ("请求失败", settings.request_failure_priority_penalty),
         ("低缓存率", settings.low_cache_priority_penalty),
         ("连续首字慢", settings.slow_first_token_priority_penalty),
+        (
+            "近 N 次平均吞吐量",
+            settings.throughput_average_priority_penalty,
+        ),
     ] {
         if !(1..=8).contains(&penalty) {
             return Err(format!("{name}优先级扣减数必须为 1 到 8"));
@@ -27,6 +31,14 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
     }
     if !(0..=1_000_000_000).contains(&settings.low_cache_min_input_tokens) {
         return Err("低缓存策略最小输入 Token 必须为 0 到 1000000000".into());
+    }
+    if !(1..=1000).contains(&settings.throughput_average_window) {
+        return Err("最近吞吐量请求数必须为 1 到 1000".into());
+    }
+    if !settings.throughput_average_threshold.is_finite()
+        || !(0.01..=100000.0).contains(&settings.throughput_average_threshold)
+    {
+        return Err("平均吞吐量阈值必须为 0.01 到 100000 Token/秒".into());
     }
     if !(1..=100).contains(&settings.low_cache_threshold_percent) {
         return Err("缓存率阈值必须为 1 到 100%".into());
@@ -169,14 +181,15 @@ mod tests {
     #[test]
     fn priority_penalties_accept_only_one_to_eight() {
         for value in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
-            for field in 0..5 {
+            for field in 0..6 {
                 let mut settings = Settings::default();
                 match field {
                     0 => settings.first_token_timeout_priority_penalty = value,
                     1 => settings.upstream_timeout_priority_penalty = value,
                     2 => settings.request_failure_priority_penalty = value,
                     3 => settings.low_cache_priority_penalty = value,
-                    _ => settings.slow_first_token_priority_penalty = value,
+                    4 => settings.slow_first_token_priority_penalty = value,
+                    _ => settings.throughput_average_priority_penalty = value,
                 }
                 assert_eq!(validate(&settings).is_ok(), (1..=8).contains(&value));
             }
@@ -230,6 +243,27 @@ mod tests {
                 ..Settings::default()
             };
             assert_eq!(validate(&settings).is_ok(), (1..=86400).contains(&value));
+        }
+    }
+
+    #[test]
+    fn validates_throughput_average_bounds() {
+        for value in [0, 1, 1000, 1001] {
+            let settings = Settings {
+                throughput_average_window: value,
+                ..Settings::default()
+            };
+            assert_eq!(validate(&settings).is_ok(), (1..=1000).contains(&value));
+        }
+        for value in [f64::NAN, 0.0, 0.01, 10.0, 100000.0, 100001.0, f64::INFINITY] {
+            let settings = Settings {
+                throughput_average_threshold: value,
+                ..Settings::default()
+            };
+            assert_eq!(
+                validate(&settings).is_ok(),
+                value.is_finite() && (0.01..=100000.0).contains(&value)
+            );
         }
     }
 }

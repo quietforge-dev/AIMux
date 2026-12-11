@@ -36,6 +36,14 @@ pub struct Settings {
     pub slow_first_token_threshold_seconds: u64,
     #[serde(default = "default_request_failure_priority_penalty")]
     pub slow_first_token_priority_penalty: u8,
+    #[serde(default)]
+    pub throughput_average_enabled: bool,
+    #[serde(default = "default_throughput_window")]
+    pub throughput_average_window: u32,
+    #[serde(default = "default_throughput_threshold")]
+    pub throughput_average_threshold: f64,
+    #[serde(default = "default_request_failure_priority_penalty")]
+    pub throughput_average_priority_penalty: u8,
     pub upstream_proxy_enabled: bool,
     pub upstream_proxy_url: String,
     pub monitoring_enabled: bool,
@@ -73,6 +81,10 @@ impl Default for Settings {
             slow_first_token_consecutive: default_low_cache_consecutive(),
             slow_first_token_threshold_seconds: default_slow_first_token_seconds(),
             slow_first_token_priority_penalty: default_request_failure_priority_penalty(),
+            throughput_average_enabled: false,
+            throughput_average_window: default_throughput_window(),
+            throughput_average_threshold: default_throughput_threshold(),
+            throughput_average_priority_penalty: default_request_failure_priority_penalty(),
             upstream_proxy_enabled: false,
             upstream_proxy_url: "http://127.0.0.1:7890".into(),
             monitoring_enabled: true,
@@ -110,6 +122,12 @@ fn default_slow_first_token_seconds() -> u64 {
 }
 fn default_request_failure_priority_penalty() -> u8 {
     2
+}
+fn default_throughput_window() -> u32 {
+    20
+}
+fn default_throughput_threshold() -> f64 {
+    10.0
 }
 fn default_monitoring_recent_count() -> i64 {
     30
@@ -219,6 +237,10 @@ mod tests {
         object.remove("slow_first_token_consecutive");
         object.remove("slow_first_token_threshold_seconds");
         object.remove("slow_first_token_priority_penalty");
+        object.remove("throughput_average_enabled");
+        object.remove("throughput_average_window");
+        object.remove("throughput_average_threshold");
+        object.remove("throughput_average_priority_penalty");
         object.remove("monitoring_weekdays");
         let loaded: Settings = serde_json::from_value(value).unwrap();
         assert_eq!(loaded.port, 7790);
@@ -235,6 +257,10 @@ mod tests {
         assert_eq!(loaded.slow_first_token_consecutive, 5);
         assert_eq!(loaded.slow_first_token_threshold_seconds, 10);
         assert_eq!(loaded.slow_first_token_priority_penalty, 2);
+        assert!(!loaded.throughput_average_enabled);
+        assert_eq!(loaded.throughput_average_window, 20);
+        assert_eq!(loaded.throughput_average_threshold, 10.0);
+        assert_eq!(loaded.throughput_average_priority_penalty, 2);
         assert_eq!(loaded.monitoring_weekdays, (1..=7).collect::<Vec<_>>());
     }
 }
