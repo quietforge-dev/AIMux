@@ -85,7 +85,7 @@ fn failure_priority_penalty(settings: &Settings, code: Option<&str>) -> u8 {
     } else {
         settings.request_failure_priority_penalty
     }
-    .clamp(1, 3)
+    .clamp(1, 8)
 }
 pub async fn record_success(pool: &SqlitePool, id: &str) -> Result<(), AppError> {
     account_dao::adjust(pool, id, true, "request", None, None).await

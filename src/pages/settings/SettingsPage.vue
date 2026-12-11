@@ -81,7 +81,7 @@
             <el-input-number
               v-model="form.first_token_timeout_priority_penalty"
               :min="1"
-              :max="3"
+              :max="8"
               :step="1"
               step-strictly
               :precision="0"
@@ -96,7 +96,7 @@
             <el-input-number
               v-model="form.upstream_timeout_priority_penalty"
               :min="1"
-              :max="3"
+              :max="8"
               :step="1"
               step-strictly
               :precision="0"
@@ -107,7 +107,7 @@
           <el-input-number
             v-model="form.request_failure_priority_penalty"
             :min="1"
-            :max="3"
+            :max="8"
             :step="1"
             step-strictly
             :precision="0"
@@ -146,7 +146,7 @@
             <el-input-number
               v-model="form.low_cache_priority_penalty"
               :min="1"
-              :max="3"
+              :max="8"
               :precision="0"
               step-strictly
               :disabled="!form.low_cache_priority_enabled"
@@ -187,7 +187,7 @@
             <el-input-number
               v-model="form.slow_first_token_priority_penalty"
               :min="1"
-              :max="3"
+              :max="8"
               :precision="0"
               step-strictly
               :disabled="!form.slow_first_token_enabled"
@@ -245,8 +245,8 @@ const penaltyRule = {
   type: 'integer' as const,
   required: true,
   min: 1,
-  max: 3,
-  message: '请输入 1 到 3 的整数',
+  max: 8,
+  message: '请输入 1 到 8 的整数',
   trigger: 'change',
 };
 const priorityRules: FormRules<Settings> = {
