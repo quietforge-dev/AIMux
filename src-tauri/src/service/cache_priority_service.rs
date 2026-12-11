@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
@@ -448,12 +448,124 @@ mod tests {
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 0);
     }
+
+    #[tokio::test]
+    async fn throughput_window_deducts_once_until_average_recovers() {
+        let pool = pool().await;
+        let settings = Settings {
+            low_cache_priority_enabled: false,
+            slow_first_token_enabled: false,
+            throughput_average_enabled: true,
+            throughput_average_window: 2,
+            throughput_average_threshold: 10.0,
+            throughput_average_priority_penalty: 2,
+            ..Settings::default()
+        };
+        let mut tracker = CachePriorityTracker::new(&settings);
+
+        for (throughput, expected_priority) in [
+            (Some(6.0), 9),
+            (Some(6.0), 7),
+            (Some(6.0), 7),
+            (Some(20.0), 8),
+            (Some(6.0), 9),
+            (Some(6.0), 7),
+        ] {
+            let ticket = tracker.begin("a", &settings).unwrap();
+            tracker
+                .finish_success_with_throughput(
+                    &pool,
+                    "a",
+                    Some(&ticket),
+                    None,
+                    None,
+                    None,
+                    throughput,
+                )
+                .await
+                .unwrap();
+            assert_eq!(priority(&pool).await, expected_priority);
+            assert!(tracker.accounts["a"].throughput_samples.len() <= 2);
+        }
+        assert_eq!(tracker.accounts["a"].throughput_samples.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn missing_throughput_occupies_window_but_is_not_averaged() {
+        let pool = pool().await;
+        let settings = Settings {
+            low_cache_priority_enabled: false,
+            slow_first_token_enabled: false,
+            throughput_average_enabled: true,
+            throughput_average_window: 2,
+            throughput_average_threshold: 10.0,
+            throughput_average_priority_penalty: 2,
+            ..Settings::default()
+        };
+        let mut tracker = CachePriorityTracker::new(&settings);
+
+        for throughput in [Some(6.0), None] {
+            let ticket = tracker.begin("a", &settings).unwrap();
+            tracker
+                .finish_success_with_throughput(
+                    &pool,
+                    "a",
+                    Some(&ticket),
+                    None,
+                    None,
+                    None,
+                    throughput,
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!(priority(&pool).await, 7);
+        assert_eq!(
+            tracker.accounts["a"].throughput_samples,
+            VecDeque::from([Some(6.0), None])
+        );
+    }
+
+    #[tokio::test]
+    async fn changing_throughput_policy_clears_only_its_window() {
+        let pool = pool().await;
+        let mut settings = Settings {
+            low_cache_priority_enabled: true,
+            throughput_average_enabled: true,
+            throughput_average_window: 2,
+            ..Settings::default()
+        };
+        let mut tracker = CachePriorityTracker::new(&settings);
+        let cache_ticket = tracker.begin("a", &settings).unwrap();
+        tracker
+            .finish_success_with_throughput(
+                &pool,
+                "a",
+                Some(&cache_ticket),
+                Some(100),
+                Some(0),
+                None,
+                Some(20.0),
+            )
+            .await
+            .unwrap();
+        assert_eq!(tracker.accounts["a"].count, 1);
+        assert_eq!(tracker.accounts["a"].throughput_samples.len(), 1);
+
+        settings.throughput_average_window = 3;
+        tracker.configure(&settings);
+        assert_eq!(tracker.accounts["a"].count, 1);
+        assert!(tracker.accounts["a"].throughput_samples.is_empty());
+        assert!(!tracker.accounts["a"].throughput_below_threshold);
+    }
 }
 
-struct Counter {
+struct AccountState {
     generation: u64,
     count: u32,
     slow_count: u32,
+    throughput_samples: VecDeque<Option<f64>>,
+    throughput_below_threshold: bool,
 }
 
 pub struct RequestTicket {
@@ -461,15 +573,37 @@ pub struct RequestTicket {
     generation: u64,
     cache_epoch: Option<u64>,
     slow_epoch: Option<u64>,
+    throughput_epoch: Option<u64>,
 }
 
 pub struct CachePriorityTracker {
     policy: Policy,
     slow_policy: (bool, u32, u64, u8),
+    throughput_policy: ThroughputPolicy,
     cache_epoch: u64,
     slow_epoch: u64,
+    throughput_epoch: u64,
     generation: u64,
-    accounts: HashMap<String, Counter>,
+    accounts: HashMap<String, AccountState>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ThroughputPolicy {
+    enabled: bool,
+    window: usize,
+    threshold: f64,
+    penalty: u8,
+}
+
+impl ThroughputPolicy {
+    fn from_settings(settings: &Settings) -> Self {
+        Self {
+            enabled: settings.throughput_average_enabled,
+            window: settings.throughput_average_window.clamp(1, 1000) as usize,
+            threshold: settings.throughput_average_threshold,
+            penalty: settings.throughput_average_priority_penalty,
+        }
+    }
 }
 
 pub type SharedCachePriority = std::sync::Arc<Mutex<CachePriorityTracker>>;
@@ -487,8 +621,10 @@ impl CachePriorityTracker {
         Self {
             policy: Policy::from_settings(settings),
             slow_policy: Self::slow_policy(settings),
+            throughput_policy: ThroughputPolicy::from_settings(settings),
             cache_epoch: 0,
             slow_epoch: 0,
+            throughput_epoch: 0,
             generation: 0,
             accounts: HashMap::new(),
         }
@@ -511,7 +647,16 @@ impl CachePriorityTracker {
                 counter.slow_count = 0;
             }
         }
-        if !self.policy.0 && !self.slow_policy.0 {
+        let throughput_policy = ThroughputPolicy::from_settings(settings);
+        if self.throughput_policy != throughput_policy {
+            self.throughput_policy = throughput_policy;
+            self.throughput_epoch += 1;
+            for account in self.accounts.values_mut() {
+                account.throughput_samples.clear();
+                account.throughput_below_threshold = false;
+            }
+        }
+        if !self.policy.0 && !self.slow_policy.0 && !self.throughput_policy.enabled {
             self.accounts.clear();
         }
     }
@@ -526,7 +671,11 @@ impl CachePriorityTracker {
             .then_some(self.cache_epoch);
         let slow_epoch = (self.slow_policy == Self::slow_policy(settings) && self.slow_policy.0)
             .then_some(self.slow_epoch);
-        if cache_epoch.is_none() && slow_epoch.is_none() {
+        let throughput_epoch = (self.throughput_policy
+            == ThroughputPolicy::from_settings(settings)
+            && self.throughput_policy.enabled)
+            .then_some(self.throughput_epoch);
+        if cache_epoch.is_none() && slow_epoch.is_none() && throughput_epoch.is_none() {
             return None;
         }
         let counter = self
@@ -534,10 +683,12 @@ impl CachePriorityTracker {
             .entry(account_id.to_owned())
             .or_insert_with(|| {
                 self.generation += 1;
-                Counter {
+                AccountState {
                     generation: self.generation,
                     count: 0,
                     slow_count: 0,
+                    throughput_samples: VecDeque::new(),
+                    throughput_below_threshold: false,
                 }
             });
         Some(RequestTicket {
@@ -545,10 +696,11 @@ impl CachePriorityTracker {
             generation: counter.generation,
             cache_epoch,
             slow_epoch,
+            throughput_epoch,
         })
     }
 
-    fn counter(&mut self, ticket: &RequestTicket) -> Option<&mut Counter> {
+    fn counter(&mut self, ticket: &RequestTicket) -> Option<&mut AccountState> {
         self.accounts
             .get_mut(&ticket.account_id)
             .filter(|counter| counter.generation == ticket.generation)
@@ -557,6 +709,8 @@ impl CachePriorityTracker {
     pub fn reset(&mut self, ticket: Option<&RequestTicket>) {
         let cache_epoch = self.cache_epoch;
         let slow_epoch = self.slow_epoch;
+        let throughput_epoch = self.throughput_epoch;
+        let throughput_policy = self.throughput_policy;
         if let Some(ticket) = ticket {
             if let Some(counter) = self.counter(ticket) {
                 if ticket.cache_epoch == Some(cache_epoch) {
@@ -565,12 +719,22 @@ impl CachePriorityTracker {
                 if ticket.slow_epoch == Some(slow_epoch) {
                     counter.slow_count = 0;
                 }
+                if ticket.throughput_epoch == Some(throughput_epoch) {
+                    // Failures advance the window but use the existing failure deduction.
+                    let average =
+                        throughput_policy.average_after(&counter.throughput_samples, None);
+                    throughput_policy.push(&mut counter.throughput_samples, None);
+                    if average.is_some_and(|average| average >= throughput_policy.threshold) {
+                        counter.throughput_below_threshold = false;
+                    }
+                }
             }
         }
     }
 
     // Called once after a successful gateway response is fully read. Keep the lock
     // through the priority write so concurrent completions cannot reorder mutations.
+    #[cfg(test)]
     pub async fn success(
         &mut self,
         pool: &SqlitePool,
@@ -579,10 +743,11 @@ impl CachePriorityTracker {
         input: Option<i64>,
         cached: Option<i64>,
     ) -> Result<(), AppError> {
-        self.finish_success(pool, account_id, ticket, input, cached, None)
+        self.finish_success_with_throughput(pool, account_id, ticket, input, cached, None, None)
             .await
     }
 
+    #[cfg(test)]
     pub async fn finish_success(
         &mut self,
         pool: &SqlitePool,
@@ -592,10 +757,34 @@ impl CachePriorityTracker {
         cached: Option<i64>,
         first_token_ms: Option<i64>,
     ) -> Result<(), AppError> {
+        self.finish_success_with_throughput(
+            pool,
+            account_id,
+            ticket,
+            input,
+            cached,
+            first_token_ms,
+            None,
+        )
+        .await
+    }
+
+    pub async fn finish_success_with_throughput(
+        &mut self,
+        pool: &SqlitePool,
+        account_id: &str,
+        ticket: Option<&RequestTicket>,
+        input: Option<i64>,
+        cached: Option<i64>,
+        first_token_ms: Option<i64>,
+        throughput: Option<f64>,
+    ) -> Result<(), AppError> {
         let policy = self.policy;
         let slow_policy = self.slow_policy;
+        let throughput_policy = self.throughput_policy;
         let cache_epoch = self.cache_epoch;
         let slow_epoch = self.slow_epoch;
+        let throughput_epoch = self.throughput_epoch;
         let Some(ticket) = ticket else {
             return account_dao::adjust_by(pool, account_id, 1, None, None).await;
         };
@@ -604,6 +793,7 @@ impl CachePriorityTracker {
         };
         let cache_active = ticket.cache_epoch == Some(cache_epoch);
         let slow_active = ticket.slow_epoch == Some(slow_epoch);
+        let throughput_active = ticket.throughput_epoch == Some(throughput_epoch);
         let low_cache = cache_active
             && matches!((input, cached), (Some(input), Some(cached))
             if input > 0 && cached >= 0 && cached <= input
@@ -615,6 +805,15 @@ impl CachePriorityTracker {
         let next_slow = if slow { counter.slow_count + 1 } else { 0 };
         let cache_trigger = low_cache && next_cache >= policy.1;
         let slow_trigger = slow && next_slow >= slow_policy.1;
+        let throughput_sample = throughput.filter(|value| value.is_finite() && *value > 0.0);
+        let throughput_average = if throughput_active {
+            throughput_policy.average_after(&counter.throughput_samples, throughput_sample)
+        } else {
+            None
+        };
+        let throughput_low =
+            throughput_average.is_some_and(|average| average < throughput_policy.threshold);
+        let throughput_trigger = throughput_low && !counter.throughput_below_threshold;
         let penalty = if cache_trigger {
             i64::from(policy.3)
         } else {
@@ -623,10 +822,14 @@ impl CachePriorityTracker {
             i64::from(slow_policy.3)
         } else {
             0
+        } + if throughput_trigger {
+            i64::from(throughput_policy.penalty)
+        } else {
+            0
         };
         let delta = if penalty > 0 {
             -penalty
-        } else if low_cache || slow {
+        } else if low_cache || slow || throughput_low {
             0
         } else {
             1
@@ -639,15 +842,50 @@ impl CachePriorityTracker {
         if slow_active {
             counter.slow_count = if slow_trigger { 0 } else { next_slow };
         }
+        if throughput_active {
+            throughput_policy.push(&mut counter.throughput_samples, throughput_sample);
+            if throughput_average.is_some() {
+                counter.throughput_below_threshold = throughput_low;
+            }
+        }
         if penalty > 0 {
             tracing::info!(
                 account_id,
                 cache_trigger,
                 slow_trigger,
+                throughput_trigger,
+                throughput_average,
                 penalty,
-                "网关连续表现不佳，扣减账号优先级"
+                "网关请求质量策略触发，扣减账号优先级"
             );
         }
         Ok(())
+    }
+}
+
+impl ThroughputPolicy {
+    fn push(&self, samples: &mut VecDeque<Option<f64>>, sample: Option<f64>) {
+        if samples.len() == self.window {
+            samples.pop_front();
+        }
+        samples.push_back(sample);
+    }
+
+    fn average_after(&self, samples: &VecDeque<Option<f64>>, sample: Option<f64>) -> Option<f64> {
+        if samples.len() + 1 < self.window {
+            return None;
+        }
+        let mut count = 0;
+        let mut sum = 0.0;
+        for value in samples
+            .iter()
+            .skip(usize::from(samples.len() == self.window))
+            .filter_map(|&value| value)
+            .chain(sample)
+        {
+            sum += value;
+            count += 1;
+        }
+        (count > 0).then(|| sum / f64::from(count))
     }
 }
