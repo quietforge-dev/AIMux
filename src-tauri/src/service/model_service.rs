@@ -1,9 +1,10 @@
 use crate::database::UserDb;
 use crate::{dao::model_dao, error::AppError, schema::model_schema::ModelView};
 
-const DEFAULTS: [(&str, &str, &str); 9] = [
+const DEFAULTS: [(&str, &str, &str); 10] = [
     ("openai", "openai", "gpt-6-astra"),
     ("openai", "openai", "gpt-6.2-astra"),
+    ("openai", "openai", "gpt-6.3-astra"),
     ("openai", "openai", "gpt-6.1-sol"),
     ("openai", "openai", "gpt-6.2-sol"),
     ("openai", "openai", "gpt-6.1-terra"),
