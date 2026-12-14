@@ -25,6 +25,10 @@
         <div class="metric-value">{{ formatMs(pageAverageDurationMs) }}</div>
       </div>
       <div class="metric">
+        <div class="metric-label">最近10次平均吞吐量</div>
+        <div class="metric-value">{{ formatAverageThroughput(pageAverageThroughput) }}</div>
+      </div>
+      <div class="metric">
         <div class="metric-label">最近10次平均缓存率</div>
         <div class="metric-value">{{ formatPercentage(pageAverageCacheRate) }}</div>
       </div>
@@ -175,7 +179,7 @@ import { usageApi, type UsageFilterState, type UsageRecord } from '../../api/usa
 import UsageCleanupDialog from '../../components/usage/UsageCleanupDialog.vue';
 import UsageDetailDialog from '../../components/usage/UsageDetailDialog.vue';
 import UsageFilter from '../../components/usage/UsageFilter.vue';
-import { formatThroughput, formatToken } from '../../utils/token';
+import { formatThroughput, formatThroughputValue, formatToken } from '../../utils/token';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
 
 const { tableKey, hasCustomWidths, columnWidth, handleColumnResize, resetColumnWidths } =
@@ -217,6 +221,19 @@ const pageAverageDurationMs = computed(() => {
   if (!durations.length) return undefined;
   return Math.round(durations.reduce((sum, duration) => sum + duration, 0) / durations.length);
 });
+
+const pageAverageThroughput = computed(() => {
+  const throughputs = items.value
+    .map((record) => record.throughput)
+    .filter(
+      (throughput): throughput is number => throughput != null && Number.isFinite(throughput),
+    );
+  if (!throughputs.length) return undefined;
+  return throughputs.reduce((sum, throughput) => sum + throughput, 0) / throughputs.length;
+});
+
+const formatAverageThroughput = (value?: number) =>
+  value == null ? '-' : formatThroughputValue(value);
 
 const cacheRate = (record: UsageRecord): number | undefined => {
   return record.cache_rate ?? undefined;
@@ -347,9 +364,27 @@ onUnmounted(() => {
 <style scoped>
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 14px;
+}
+
+@media (max-width: 1100px) {
+  .summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .pagination {
