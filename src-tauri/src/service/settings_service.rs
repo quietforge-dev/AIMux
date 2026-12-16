@@ -11,10 +11,7 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
         ("请求失败", settings.request_failure_priority_penalty),
         ("低缓存率", settings.low_cache_priority_penalty),
         ("连续首字慢", settings.slow_first_token_priority_penalty),
-        (
-            "近 N 次平均吞吐量",
-            settings.throughput_average_priority_penalty,
-        ),
+        ("连续吞吐量低", settings.throughput_average_priority_penalty),
     ] {
         if !(1..=8).contains(&penalty) {
             return Err(format!("{name}优先级扣减数必须为 1 到 8"));
@@ -29,16 +26,13 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
     if !(1..=86400).contains(&settings.slow_first_token_threshold_seconds) {
         return Err("首字慢阈值必须为 1 到 86400 秒".into());
     }
-    if !(0..=1_000_000_000).contains(&settings.low_cache_min_input_tokens) {
-        return Err("低缓存策略最小输入 Token 必须为 0 到 1000000000".into());
-    }
     if !(1..=1000).contains(&settings.throughput_average_window) {
-        return Err("最近吞吐量请求数必须为 1 到 1000".into());
+        return Err("连续低吞吐次数必须为 1 到 1000".into());
     }
     if !settings.throughput_average_threshold.is_finite()
         || !(0.01..=100000.0).contains(&settings.throughput_average_threshold)
     {
-        return Err("平均吞吐量阈值必须为 0.01 到 100000 Token/秒".into());
+        return Err("吞吐量阈值必须为 0.01 到 100000 Token/秒".into());
     }
     if !(1..=100).contains(&settings.low_cache_threshold_percent) {
         return Err("缓存率阈值必须为 1 到 100%".into());
@@ -193,20 +187,6 @@ mod tests {
                 }
                 assert_eq!(validate(&settings).is_ok(), (1..=8).contains(&value));
             }
-        }
-    }
-
-    #[test]
-    fn validates_low_cache_min_input_tokens() {
-        for value in [-1, 0, 2048, 1_000_000_000, 1_000_000_001] {
-            let settings = Settings {
-                low_cache_min_input_tokens: value,
-                ..Settings::default()
-            };
-            assert_eq!(
-                validate(&settings).is_ok(),
-                (0..=1_000_000_000).contains(&value)
-            );
         }
     }
 

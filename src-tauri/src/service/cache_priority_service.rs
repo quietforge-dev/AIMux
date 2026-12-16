@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use crate::database::UserDb;
 use tokio::sync::Mutex;
@@ -6,38 +6,16 @@ use tokio::sync::Mutex;
 use crate::{config::Settings, dao::account_dao, error::AppError};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Policy(bool, u32, u8, u8, i64);
+struct Policy(bool, u32, u8, u8);
 
-/// Shared decision for all successful gateway requests, including streaming ones.
-/// Add future exclusions here; counting and priority writes consume only this result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CacheEvaluation {
-    Skip(CacheSkipReason),
-    LowCache,
-    Reset,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CacheSkipReason {
-    InputBelowMinimum,
+// dto::usage already includes cache reads in the total input for both protocols.
+fn eligible(stream: bool, input: Option<i64>) -> bool {
+    stream && input.is_some_and(|total| total > 6000)
 }
 
 impl Policy {
-    fn evaluate(&self, input: Option<i64>, cached: Option<i64>) -> CacheEvaluation {
-        if input.is_some_and(|input| input >= 0 && input < self.4) {
-            return CacheEvaluation::Skip(CacheSkipReason::InputBelowMinimum);
-        }
-        match (input, cached) {
-            (Some(input), Some(cached))
-                if input > 0
-                    && cached >= 0
-                    && cached <= input
-                    && i128::from(cached) * 100 < i128::from(input) * i128::from(self.2) =>
-            {
-                CacheEvaluation::LowCache
-            }
-            _ => CacheEvaluation::Reset,
-        }
+    fn low_cache(&self, input: Option<i64>, cached: Option<i64>) -> bool {
+        matches!((input,cached), (Some(total),Some(hit)) if (0..=total).contains(&hit) && i128::from(hit)*100 < i128::from(total)*i128::from(self.2))
     }
 
     fn from_settings(settings: &Settings) -> Self {
@@ -46,7 +24,6 @@ impl Policy {
             settings.low_cache_consecutive,
             settings.low_cache_threshold_percent,
             settings.low_cache_priority_penalty,
-            settings.low_cache_min_input_tokens,
         )
     }
 }
@@ -58,42 +35,8 @@ mod tests {
     fn settings() -> Settings {
         Settings {
             low_cache_priority_enabled: true,
-            low_cache_min_input_tokens: 0,
             ..Settings::default()
         }
-    }
-
-    #[test]
-    fn cache_evaluation_distinguishes_exclusions_low_cache_and_reset() {
-        let policy = Policy::from_settings(&Settings {
-            low_cache_min_input_tokens: 2048,
-            ..settings()
-        });
-        for (input, cached, expected) in [
-            (
-                Some(13),
-                Some(0),
-                CacheEvaluation::Skip(CacheSkipReason::InputBelowMinimum),
-            ),
-            (
-                Some(2047),
-                None,
-                CacheEvaluation::Skip(CacheSkipReason::InputBelowMinimum),
-            ),
-            (Some(2048), Some(0), CacheEvaluation::LowCache),
-            (Some(4000), Some(3400), CacheEvaluation::Reset),
-            (None, None, CacheEvaluation::Reset),
-            (Some(2048), None, CacheEvaluation::Reset),
-            (Some(2048), Some(2049), CacheEvaluation::Reset),
-            (Some(-1), Some(0), CacheEvaluation::Reset),
-        ] {
-            assert_eq!(policy.evaluate(input, cached), expected);
-        }
-        let no_minimum = Policy::from_settings(&settings());
-        assert_eq!(
-            no_minimum.evaluate(Some(13), Some(0)),
-            CacheEvaluation::LowCache
-        );
     }
 
     async fn pool() -> UserDb {
@@ -120,75 +63,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn short_inputs_preserve_cache_streak_without_bonus_and_boundary_counts() {
-        let pool = pool().await;
-        let settings = Settings {
-            low_cache_min_input_tokens: 2048,
-            low_cache_consecutive: 2,
-            ..settings()
-        };
-        let mut tracker = CachePriorityTracker::new(&settings);
-        for (input, cached, expected_count, expected_priority) in [
-            (2048, 0, 1, 9),
-            (13, 0, 1, 9),
-            (15, 0, 1, 9),
-            (2047, 2047, 1, 9),
-            (2048, 0, 0, 6),
-            (0, 0, 0, 6),
-            (2048, 2048, 0, 7),
-        ] {
-            let ticket = tracker.begin("a", &settings).unwrap();
-            tracker
-                .success(&pool, "a", Some(&ticket), Some(input), Some(cached))
-                .await
-                .unwrap();
-            assert_eq!(tracker.accounts["a"].count, expected_count);
-            assert_eq!(priority(&pool).await, expected_priority);
-        }
-    }
-
-    #[tokio::test]
-    async fn short_inputs_still_apply_slow_policy_and_threshold_changes_invalidate_cache_only() {
-        let pool = pool().await;
-        let mut settings = Settings {
-            low_cache_min_input_tokens: 2048,
-            slow_first_token_enabled: true,
-            slow_first_token_consecutive: 2,
-            ..settings()
-        };
-        let mut tracker = CachePriorityTracker::new(&settings);
-        let old_ticket = tracker.begin("a", &settings).unwrap();
-        tracker
-            .finish_success(
-                &pool,
-                "a",
-                Some(&old_ticket),
-                Some(2048),
-                Some(0),
-                Some(11000),
-            )
-            .await
-            .unwrap();
-        settings.low_cache_min_input_tokens = 4096;
-        tracker.configure(&settings);
-        assert_eq!(tracker.accounts["a"].count, 0);
-        assert_eq!(tracker.accounts["a"].slow_count, 1);
-        let ticket = tracker.begin("a", &settings).unwrap();
-        tracker
-            .finish_success(&pool, "a", Some(&ticket), Some(13), Some(0), Some(11000))
-            .await
-            .unwrap();
-        assert_eq!(priority(&pool).await, 7);
-        assert_eq!(tracker.accounts["a"].count, 0);
-        assert_eq!(tracker.accounts["a"].slow_count, 0);
-        tracker
-            .finish_success(&pool, "a", Some(&old_ticket), Some(2048), Some(0), Some(0))
-            .await
-            .unwrap();
-        assert_eq!(tracker.accounts["a"].count, 0);
-    }
-
-    #[tokio::test]
     async fn slow_only_deducts_every_five_without_bonus_and_is_account_scoped() {
         let pool = pool().await;
         let settings = Settings {
@@ -199,12 +73,12 @@ mod tests {
         for n in 1..=10 {
             let ticket = tracker.begin("a", &settings).unwrap();
             tracker
-                .finish_success(&pool, "a", Some(&ticket), None, None, Some(10001))
+                .finish_success(&pool, "a", Some(&ticket), Some(10000), None, Some(10001))
                 .await
                 .unwrap();
             let b = tracker.begin("b", &settings).unwrap();
             tracker
-                .finish_success(&pool, "b", Some(&b), None, None, Some(10000))
+                .finish_success(&pool, "b", Some(&b), Some(10000), None, Some(10000))
                 .await
                 .unwrap();
             assert_eq!(priority(&pool).await, 9 - (n / 5) * 2);
@@ -214,7 +88,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn slow_threshold_missing_nonstream_and_failures_reset_only_as_expected() {
+    async fn slow_threshold_missing_and_valid_failures_reset_only_as_expected() {
         let pool = pool().await;
         let settings = Settings {
             slow_first_token_enabled: true,
@@ -224,35 +98,42 @@ mod tests {
         for ms in [Some(10000), Some(0), Some(-1), None] {
             let ticket = tracker.begin("a", &settings).unwrap();
             tracker
-                .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), Some(11000))
+                .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), Some(11000))
                 .await
                 .unwrap();
             tracker
-                .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), ms)
+                .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), ms)
                 .await
                 .unwrap();
             assert_eq!(tracker.accounts["a"].slow_count, 0);
-            tracker.reset(Some(&ticket));
+            tracker.reset_failed_stream(Some(&ticket), Some(10000));
             assert_eq!(tracker.accounts["a"].count, 0);
         }
         let ticket = tracker.begin("a", &settings).unwrap();
         tracker
-            .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), Some(11000))
+            .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), Some(11000))
             .await
             .unwrap();
         tracker
-            .finish_success(&pool, "a", Some(&ticket), Some(100), Some(85), Some(11000))
+            .finish_success(
+                &pool,
+                "a",
+                Some(&ticket),
+                Some(10000),
+                Some(8500),
+                Some(11000),
+            )
             .await
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 0);
         assert_eq!(tracker.accounts["a"].slow_count, 2);
         tracker
-            .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), Some(10000))
+            .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), Some(10000))
             .await
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 1);
         assert_eq!(tracker.accounts["a"].slow_count, 0);
-        tracker.reset(Some(&ticket));
+        tracker.reset_failed_stream(Some(&ticket), Some(10000));
         assert_eq!(tracker.accounts["a"].count, 0);
     }
 
@@ -266,7 +147,7 @@ mod tests {
         let mut tracker = CachePriorityTracker::new(&settings);
         let old = tracker.begin("a", &settings).unwrap();
         tracker
-            .finish_success(&pool, "a", Some(&old), Some(100), Some(0), Some(11000))
+            .finish_success(&pool, "a", Some(&old), Some(10000), Some(0), Some(11000))
             .await
             .unwrap();
         settings.slow_first_token_threshold_seconds = 12;
@@ -274,21 +155,21 @@ mod tests {
         assert_eq!(tracker.accounts["a"].count, 1);
         assert_eq!(tracker.accounts["a"].slow_count, 0);
         tracker
-            .finish_success(&pool, "a", Some(&old), Some(100), Some(0), Some(13000))
+            .finish_success(&pool, "a", Some(&old), Some(10000), Some(0), Some(13000))
             .await
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 2);
         assert_eq!(tracker.accounts["a"].slow_count, 0);
         let fresh = tracker.begin("a", &settings).unwrap();
         tracker
-            .finish_success(&pool, "a", Some(&fresh), Some(100), Some(0), Some(13000))
+            .finish_success(&pool, "a", Some(&fresh), Some(10000), Some(0), Some(13000))
             .await
             .unwrap();
         settings.low_cache_threshold_percent = 90;
         tracker.configure(&settings);
         assert_eq!(tracker.accounts["a"].count, 0);
         assert_eq!(tracker.accounts["a"].slow_count, 1);
-        tracker.reset(Some(&old));
+        tracker.reset_failed_stream(Some(&old), Some(10000));
         assert_eq!(tracker.accounts["a"].slow_count, 1);
         settings.slow_first_token_enabled = false;
         tracker.configure(&settings);
@@ -296,7 +177,7 @@ mod tests {
         tracker.remove("a");
         let fresh = tracker.begin("a", &settings).unwrap();
         tracker
-            .finish_success(&pool, "a", Some(&old), Some(100), Some(0), Some(13000))
+            .finish_success(&pool, "a", Some(&old), Some(10000), Some(0), Some(13000))
             .await
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 0);
@@ -320,7 +201,7 @@ mod tests {
                 tracker
                     .lock()
                     .await
-                    .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), Some(11000))
+                    .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), Some(11000))
                     .await
                     .unwrap();
             }));
@@ -345,7 +226,7 @@ mod tests {
         let ticket = tracker.begin("a", &settings).unwrap();
         for _ in 0..4 {
             tracker
-                .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), Some(11000))
+                .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), Some(11000))
                 .await
                 .unwrap();
         }
@@ -353,7 +234,7 @@ mod tests {
         sqlx::query("CREATE TRIGGER reject_update BEFORE UPDATE ON accounts BEGIN SELECT RAISE(FAIL, 'test'); END")
             .execute(pool.raw()).await.unwrap();
         assert!(tracker
-            .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), Some(11000))
+            .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), Some(11000))
             .await
             .is_err());
         assert_eq!(tracker.accounts["a"].count, 4);
@@ -363,7 +244,7 @@ mod tests {
             .await
             .unwrap();
         tracker
-            .finish_success(&pool, "a", Some(&ticket), Some(100), Some(0), Some(11000))
+            .finish_success(&pool, "a", Some(&ticket), Some(10000), Some(0), Some(11000))
             .await
             .unwrap();
         assert_eq!(priority(&pool).await, 4);
@@ -379,12 +260,12 @@ mod tests {
         for n in 1..=10 {
             let a = tracker.begin("a", &settings).unwrap();
             tracker
-                .success(&pool, "a", Some(&a), Some(100), Some(84))
+                .success(&pool, "a", Some(&a), Some(10000), Some(8400))
                 .await
                 .unwrap();
             let b = tracker.begin("b", &settings).unwrap();
             tracker
-                .success(&pool, "b", Some(&b), Some(100), Some(85))
+                .success(&pool, "b", Some(&b), Some(10000), Some(8500))
                 .await
                 .unwrap();
             assert_eq!(priority(&pool).await, 9 - (n / 5) * 3);
@@ -398,16 +279,14 @@ mod tests {
         let settings = settings();
         let mut tracker = CachePriorityTracker::new(&settings);
         for (input, cached) in [
-            (Some(100), Some(85)),
-            (Some(100), None),
-            (Some(0), Some(0)),
-            (Some(100), Some(-1)),
-            (Some(100), Some(101)),
-            (None, Some(0)),
+            (Some(10000), Some(8500)),
+            (Some(10000), None),
+            (Some(10000), Some(-1)),
+            (Some(10000), Some(10100)),
         ] {
             let ticket = tracker.begin("a", &settings).unwrap();
             tracker
-                .success(&pool, "a", Some(&ticket), Some(100), Some(0))
+                .success(&pool, "a", Some(&ticket), Some(10000), Some(0))
                 .await
                 .unwrap();
             assert_eq!(tracker.accounts["a"].count, 1);
@@ -419,10 +298,10 @@ mod tests {
         }
         let ticket = tracker.begin("a", &settings).unwrap();
         tracker
-            .success(&pool, "a", Some(&ticket), Some(100), Some(0))
+            .success(&pool, "a", Some(&ticket), Some(10000), Some(0))
             .await
             .unwrap();
-        tracker.reset(Some(&ticket));
+        tracker.reset_failed_stream(Some(&ticket), Some(10000));
         assert_eq!(tracker.accounts["a"].count, 0);
     }
 
@@ -433,7 +312,7 @@ mod tests {
         let mut tracker = CachePriorityTracker::new(&settings);
         let old = tracker.begin("a", &settings).unwrap();
         tracker
-            .success(&pool, "a", Some(&old), Some(100), Some(0))
+            .success(&pool, "a", Some(&old), Some(10000), Some(0))
             .await
             .unwrap();
         // Unrelated settings preserve the streak.
@@ -444,24 +323,24 @@ mod tests {
         tracker.configure(&settings);
         let fresh = tracker.begin("a", &settings).unwrap();
         tracker
-            .success(&pool, "a", Some(&fresh), Some(100), Some(0))
+            .success(&pool, "a", Some(&fresh), Some(10000), Some(0))
             .await
             .unwrap();
         tracker
-            .success(&pool, "a", Some(&old), Some(100), Some(0))
+            .success(&pool, "a", Some(&old), Some(10000), Some(0))
             .await
             .unwrap();
-        tracker.reset(Some(&old));
+        tracker.reset_failed_stream(Some(&old), Some(10000));
         assert_eq!(tracker.accounts["a"].count, 1);
         tracker.remove("a");
         let after_edit = tracker.begin("a", &settings).unwrap();
         tracker
-            .success(&pool, "a", Some(&fresh), Some(100), Some(0))
+            .success(&pool, "a", Some(&fresh), Some(10000), Some(0))
             .await
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 0);
         tracker
-            .success(&pool, "a", Some(&after_edit), Some(100), Some(0))
+            .success(&pool, "a", Some(&after_edit), Some(10000), Some(0))
             .await
             .unwrap();
         settings.low_cache_priority_enabled = false;
@@ -469,7 +348,7 @@ mod tests {
         assert!(tracker.accounts.is_empty());
         assert!(tracker.begin("a", &settings).is_none());
         tracker
-            .success(&pool, "a", None, Some(100), Some(0))
+            .success(&pool, "a", None, Some(10000), Some(0))
             .await
             .unwrap();
         assert!(tracker.accounts.is_empty());
@@ -493,7 +372,7 @@ mod tests {
                 tracker
                     .lock()
                     .await
-                    .success(&pool, "a", Some(&ticket), Some(100), Some(0))
+                    .success(&pool, "a", Some(&ticket), Some(10000), Some(0))
                     .await
                     .unwrap();
             }));
@@ -506,7 +385,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn disabled_policy_preserves_success_bonus_and_both_response_formats_match() {
+    async fn disabled_policy_preserves_bonus_but_enabled_policy_only_counts_streams() {
         let pool = pool().await;
         sqlx::query("UPDATE accounts SET priority=4 WHERE id='a'")
             .execute(pool.raw())
@@ -516,7 +395,7 @@ mod tests {
         let mut tracker = CachePriorityTracker::new(&disabled);
         let ticket = tracker.begin("a", &disabled);
         tracker
-            .success(&pool, "a", ticket.as_ref(), Some(100), Some(0))
+            .success(&pool, "a", ticket.as_ref(), Some(10000), Some(0))
             .await
             .unwrap();
         assert_eq!(priority(&pool).await, 5);
@@ -525,20 +404,33 @@ mod tests {
             ..settings()
         };
         tracker.configure(&settings);
-        let json = serde_json::json!({"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":84}}});
+        let json = serde_json::json!({"usage":{"prompt_tokens":10000,"prompt_tokens_details":{"cached_tokens":8400}}});
         let ordinary = crate::gateway::dto::usage(&json);
         let sse = format!("data: {json}\n\ndata: [DONE]\n\n");
         let streaming = crate::gateway::dto::usage_from_sse(sse.as_bytes());
         assert_eq!(ordinary.0, streaming.0);
         assert_eq!(ordinary.3, streaming.3);
-        for tokens in [ordinary, streaming] {
+        for (stream, tokens, expected) in [
+            (true, streaming, 5),
+            (false, ordinary, 5),
+            (true, streaming, 2),
+        ] {
             let ticket = tracker.begin("a", &settings).unwrap();
             tracker
-                .success(&pool, "a", Some(&ticket), tokens.0, tokens.3)
+                .finish_success_with_throughput(
+                    &pool,
+                    "a",
+                    Some(&ticket),
+                    stream,
+                    tokens.0,
+                    tokens.3,
+                    None,
+                    None,
+                )
                 .await
                 .unwrap();
+            assert_eq!(priority(&pool).await, expected);
         }
-        assert_eq!(priority(&pool).await, 2);
     }
 
     #[tokio::test]
@@ -552,7 +444,7 @@ mod tests {
         let ticket = tracker.begin("a", &settings).unwrap();
         for _ in 0..5 {
             tracker
-                .success(&pool, "a", Some(&ticket), Some(100), Some(0))
+                .success(&pool, "a", Some(&ticket), Some(10000), Some(0))
                 .await
                 .unwrap();
         }
@@ -564,13 +456,13 @@ mod tests {
         tracker.configure(&settings);
         let ticket = tracker.begin("a", &settings).unwrap();
         tracker
-            .success(&pool, "a", Some(&ticket), Some(100), Some(0))
+            .success(&pool, "a", Some(&ticket), Some(10000), Some(0))
             .await
             .unwrap();
         sqlx::query("CREATE TRIGGER reject_update BEFORE UPDATE ON accounts BEGIN SELECT RAISE(FAIL, 'test'); END")
             .execute(pool.raw()).await.unwrap();
         assert!(tracker
-            .success(&pool, "a", Some(&ticket), Some(100), Some(0))
+            .success(&pool, "a", Some(&ticket), Some(10000), Some(0))
             .await
             .is_err());
         assert_eq!(tracker.accounts["a"].count, 1);
@@ -579,95 +471,104 @@ mod tests {
             .await
             .unwrap();
         tracker
-            .success(&pool, "a", Some(&ticket), Some(100), Some(0))
+            .success(&pool, "a", Some(&ticket), Some(10000), Some(0))
             .await
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 0);
     }
 
     #[tokio::test]
-    async fn throughput_window_deducts_once_until_average_recovers() {
+    async fn skipped_requests_preserve_all_streaks_and_valid_failures_reset() {
         let pool = pool().await;
+        sqlx::query("UPDATE accounts SET priority=4 WHERE id='a'")
+            .execute(pool.raw())
+            .await
+            .unwrap();
         let settings = Settings {
-            low_cache_priority_enabled: false,
-            slow_first_token_enabled: false,
+            slow_first_token_enabled: true,
             throughput_average_enabled: true,
-            throughput_average_window: 2,
-            throughput_average_threshold: 10.0,
-            throughput_average_priority_penalty: 2,
-            ..Settings::default()
+            ..settings()
         };
         let mut tracker = CachePriorityTracker::new(&settings);
-
-        for (throughput, expected_priority) in [
-            (Some(6.0), 9),
-            (Some(6.0), 7),
-            (Some(6.0), 7),
-            (Some(20.0), 8),
-            (Some(6.0), 9),
-            (Some(6.0), 7),
+        let ticket = tracker.begin("a", &settings);
+        for (stream, total) in [
+            (true, Some(6001)),
+            (false, Some(9000)),
+            (true, Some(6000)),
+            (true, Some(1)),
+            (true, None),
         ] {
-            let ticket = tracker.begin("a", &settings).unwrap();
             tracker
                 .finish_success_with_throughput(
                     &pool,
                     "a",
-                    Some(&ticket),
-                    None,
-                    None,
-                    None,
-                    throughput,
+                    ticket.as_ref(),
+                    stream,
+                    total,
+                    Some(0),
+                    Some(11000),
+                    Some(1.0),
                 )
                 .await
                 .unwrap();
-            assert_eq!(priority(&pool).await, expected_priority);
-            assert!(tracker.accounts["a"].throughput_samples.len() <= 2);
+            let a = &tracker.accounts["a"];
+            assert_eq!((a.count, a.slow_count, a.throughput_count), (1, 1, 1));
+            assert_eq!(priority(&pool).await, 4);
         }
-        assert_eq!(tracker.accounts["a"].throughput_samples.len(), 2);
+        tracker.reset_failed_stream(ticket.as_ref(), None);
+        tracker.reset_failed_stream(ticket.as_ref(), Some(6000));
+        let a = &tracker.accounts["a"];
+        assert_eq!((a.count, a.slow_count, a.throughput_count), (1, 1, 1));
+        tracker.reset_failed_stream(ticket.as_ref(), Some(6001));
+        let a = &tracker.accounts["a"];
+        assert_eq!((a.count, a.slow_count, a.throughput_count), (0, 0, 0));
     }
 
     #[tokio::test]
-    async fn missing_throughput_occupies_window_but_is_not_averaged() {
+    async fn throughput_requires_consecutive_lows_and_repeats_every_group() {
         let pool = pool().await;
         let settings = Settings {
-            low_cache_priority_enabled: false,
-            slow_first_token_enabled: false,
             throughput_average_enabled: true,
             throughput_average_window: 2,
             throughput_average_threshold: 10.0,
-            throughput_average_priority_penalty: 2,
+            throughput_average_priority_penalty: 3,
             ..Settings::default()
         };
         let mut tracker = CachePriorityTracker::new(&settings);
-
-        for throughput in [Some(6.0), None] {
-            let ticket = tracker.begin("a", &settings).unwrap();
+        let ticket = tracker.begin("a", &settings);
+        for (value, count, expected) in [
+            (Some(1.0), 1, 9),
+            (Some(10.0), 0, 9),
+            (Some(2.0), 1, 9),
+            (None, 0, 9),
+            (Some(1.0), 1, 9),
+            (Some(9.0), 0, 6),
+            (Some(8.0), 1, 6),
+            (Some(7.0), 0, 3),
+        ] {
             tracker
                 .finish_success_with_throughput(
                     &pool,
                     "a",
-                    Some(&ticket),
+                    ticket.as_ref(),
+                    true,
+                    Some(7000),
                     None,
                     None,
-                    None,
-                    throughput,
+                    value,
                 )
                 .await
                 .unwrap();
+            assert_eq!(tracker.accounts["a"].throughput_count, count);
+            assert_eq!(priority(&pool).await, expected);
         }
-        assert_eq!(priority(&pool).await, 7);
-        assert_eq!(
-            tracker.accounts["a"].throughput_samples,
-            VecDeque::from([Some(6.0), None])
-        );
     }
 
     #[tokio::test]
-    async fn changing_throughput_policy_clears_only_its_window() {
+    async fn changing_throughput_policy_clears_only_its_count() {
         let pool = pool().await;
         let mut settings = Settings {
             low_cache_priority_enabled: true,
-            low_cache_min_input_tokens: 0,
             throughput_average_enabled: true,
             throughput_average_window: 2,
             ..Settings::default()
@@ -679,21 +580,21 @@ mod tests {
                 &pool,
                 "a",
                 Some(&cache_ticket),
-                Some(100),
+                true,
+                Some(10000),
                 Some(0),
                 None,
-                Some(20.0),
+                Some(2.0),
             )
             .await
             .unwrap();
         assert_eq!(tracker.accounts["a"].count, 1);
-        assert_eq!(tracker.accounts["a"].throughput_samples.len(), 1);
+        assert_eq!(tracker.accounts["a"].throughput_count, 1);
 
         settings.throughput_average_window = 3;
         tracker.configure(&settings);
         assert_eq!(tracker.accounts["a"].count, 1);
-        assert!(tracker.accounts["a"].throughput_samples.is_empty());
-        assert!(!tracker.accounts["a"].throughput_below_threshold);
+        assert_eq!(tracker.accounts["a"].throughput_count, 0);
     }
 }
 
@@ -701,8 +602,7 @@ struct AccountState {
     generation: u64,
     count: u32,
     slow_count: u32,
-    throughput_samples: VecDeque<Option<f64>>,
-    throughput_below_threshold: bool,
+    throughput_count: u32,
 }
 
 pub struct RequestTicket {
@@ -727,7 +627,7 @@ pub struct CachePriorityTracker {
 #[derive(Clone, Copy, PartialEq)]
 struct ThroughputPolicy {
     enabled: bool,
-    window: usize,
+    consecutive: u32,
     threshold: f64,
     penalty: u8,
 }
@@ -736,7 +636,7 @@ impl ThroughputPolicy {
     fn from_settings(settings: &Settings) -> Self {
         Self {
             enabled: settings.throughput_average_enabled,
-            window: settings.throughput_average_window.clamp(1, 1000) as usize,
+            consecutive: settings.throughput_average_window,
             threshold: settings.throughput_average_threshold,
             penalty: settings.throughput_average_priority_penalty,
         }
@@ -789,8 +689,7 @@ impl CachePriorityTracker {
             self.throughput_policy = throughput_policy;
             self.throughput_epoch += 1;
             for account in self.accounts.values_mut() {
-                account.throughput_samples.clear();
-                account.throughput_below_threshold = false;
+                account.throughput_count = 0;
             }
         }
         if !self.policy.0 && !self.slow_policy.0 && !self.throughput_policy.enabled {
@@ -824,8 +723,7 @@ impl CachePriorityTracker {
                     generation: self.generation,
                     count: 0,
                     slow_count: 0,
-                    throughput_samples: VecDeque::new(),
-                    throughput_below_threshold: false,
+                    throughput_count: 0,
                 }
             });
         Some(RequestTicket {
@@ -843,11 +741,13 @@ impl CachePriorityTracker {
             .filter(|counter| counter.generation == ticket.generation)
     }
 
-    pub fn reset(&mut self, ticket: Option<&RequestTicket>) {
+    pub fn reset_failed_stream(&mut self, ticket: Option<&RequestTicket>, input: Option<i64>) {
+        if !eligible(true, input) {
+            return;
+        }
         let cache_epoch = self.cache_epoch;
         let slow_epoch = self.slow_epoch;
         let throughput_epoch = self.throughput_epoch;
-        let throughput_policy = self.throughput_policy;
         if let Some(ticket) = ticket {
             if let Some(counter) = self.counter(ticket) {
                 if ticket.cache_epoch == Some(cache_epoch) {
@@ -857,13 +757,7 @@ impl CachePriorityTracker {
                     counter.slow_count = 0;
                 }
                 if ticket.throughput_epoch == Some(throughput_epoch) {
-                    // Failures advance the window but use the existing failure deduction.
-                    let average =
-                        throughput_policy.average_after(&counter.throughput_samples, None);
-                    throughput_policy.push(&mut counter.throughput_samples, None);
-                    if average.is_some_and(|average| average >= throughput_policy.threshold) {
-                        counter.throughput_below_threshold = false;
-                    }
+                    counter.throughput_count = 0;
                 }
             }
         }
@@ -880,8 +774,10 @@ impl CachePriorityTracker {
         input: Option<i64>,
         cached: Option<i64>,
     ) -> Result<(), AppError> {
-        self.finish_success_with_throughput(pool, account_id, ticket, input, cached, None, None)
-            .await
+        self.finish_success_with_throughput(
+            pool, account_id, ticket, true, input, cached, None, None,
+        )
+        .await
     }
 
     #[cfg(test)]
@@ -898,6 +794,7 @@ impl CachePriorityTracker {
             pool,
             account_id,
             ticket,
+            true,
             input,
             cached,
             first_token_ms,
@@ -911,6 +808,7 @@ impl CachePriorityTracker {
         pool: &UserDb,
         account_id: &str,
         ticket: Option<&RequestTicket>,
+        stream: bool,
         input: Option<i64>,
         cached: Option<i64>,
         first_token_ms: Option<i64>,
@@ -925,39 +823,32 @@ impl CachePriorityTracker {
         let Some(ticket) = ticket else {
             return account_dao::adjust_by(pool, account_id, 1, None, None).await;
         };
+        if !eligible(stream, input) {
+            return Ok(());
+        }
         let Some(counter) = self.counter(ticket) else {
             return account_dao::adjust_by(pool, account_id, 1, None, None).await;
         };
         let cache_active = ticket.cache_epoch == Some(cache_epoch);
         let slow_active = ticket.slow_epoch == Some(slow_epoch);
         let throughput_active = ticket.throughput_epoch == Some(throughput_epoch);
-        let cache_evaluation = if cache_active {
-            policy.evaluate(input, cached)
-        } else {
-            CacheEvaluation::Reset
-        };
-        let cache_skipped = matches!(cache_evaluation, CacheEvaluation::Skip(_));
-        let low_cache = cache_evaluation == CacheEvaluation::LowCache;
+        let low_cache = cache_active && policy.low_cache(input, cached);
         let slow = slow_active
             && first_token_ms
                 .is_some_and(|ms| ms >= 0 && i128::from(ms) > i128::from(slow_policy.2) * 1000);
-        let next_cache = match cache_evaluation {
-            CacheEvaluation::Skip(_) => counter.count,
-            CacheEvaluation::LowCache => counter.count + 1,
-            CacheEvaluation::Reset => 0,
-        };
+        let next_cache = if low_cache { counter.count + 1 } else { 0 };
         let next_slow = if slow { counter.slow_count + 1 } else { 0 };
         let cache_trigger = low_cache && next_cache >= policy.1;
         let slow_trigger = slow && next_slow >= slow_policy.1;
-        let throughput_sample = throughput.filter(|value| value.is_finite() && *value > 0.0);
-        let throughput_average = if throughput_active {
-            throughput_policy.average_after(&counter.throughput_samples, throughput_sample)
+        let throughput_low = throughput_active
+            && throughput
+                .is_some_and(|v| v.is_finite() && v > 0.0 && v < throughput_policy.threshold);
+        let next_throughput = if throughput_low {
+            counter.throughput_count + 1
         } else {
-            None
+            0
         };
-        let throughput_low =
-            throughput_average.is_some_and(|average| average < throughput_policy.threshold);
-        let throughput_trigger = throughput_low && !counter.throughput_below_threshold;
+        let throughput_trigger = throughput_low && next_throughput >= throughput_policy.consecutive;
         let penalty = if cache_trigger {
             i64::from(policy.3)
         } else {
@@ -973,7 +864,7 @@ impl CachePriorityTracker {
         };
         let delta = if penalty > 0 {
             -penalty
-        } else if cache_skipped || low_cache || slow || throughput_low {
+        } else if low_cache || slow || throughput_low {
             0
         } else {
             1
@@ -987,10 +878,11 @@ impl CachePriorityTracker {
             counter.slow_count = if slow_trigger { 0 } else { next_slow };
         }
         if throughput_active {
-            throughput_policy.push(&mut counter.throughput_samples, throughput_sample);
-            if throughput_average.is_some() {
-                counter.throughput_below_threshold = throughput_low;
-            }
+            counter.throughput_count = if throughput_trigger {
+                0
+            } else {
+                next_throughput
+            };
         }
         if penalty > 0 {
             tracing::info!(
@@ -998,38 +890,11 @@ impl CachePriorityTracker {
                 cache_trigger,
                 slow_trigger,
                 throughput_trigger,
-                throughput_average,
+                throughput,
                 penalty,
                 "网关请求质量策略触发，扣减账号优先级"
             );
         }
         Ok(())
-    }
-}
-
-impl ThroughputPolicy {
-    fn push(&self, samples: &mut VecDeque<Option<f64>>, sample: Option<f64>) {
-        if samples.len() == self.window {
-            samples.pop_front();
-        }
-        samples.push_back(sample);
-    }
-
-    fn average_after(&self, samples: &VecDeque<Option<f64>>, sample: Option<f64>) -> Option<f64> {
-        if samples.len() + 1 < self.window {
-            return None;
-        }
-        let mut count = 0;
-        let mut sum = 0.0;
-        for value in samples
-            .iter()
-            .skip(usize::from(samples.len() == self.window))
-            .filter_map(|&value| value)
-            .chain(sample)
-        {
-            sum += value;
-            count += 1;
-        }
-        (count > 0).then(|| sum / f64::from(count))
     }
 }

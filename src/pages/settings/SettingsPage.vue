@@ -165,6 +165,12 @@
           首字超时、上游超时分别按对应策略扣减，其他失败使用请求失败扣减数。每次失败只扣一次，优先级最低为
           0。保存后对后续请求生效。
         </p>
+        <p class="priority-help">
+          以下三项策略仅统计总输入（缓存 + 非缓存）大于 6000 Token
+          的真实网关流式请求。其他请求不累计、不清零，策略开启时也不加分。
+          按账号独立计数，连续达到设定次数后扣分并清零。任一指标表现不佳时不加分，多项同时触发时合并扣分，最低为
+          0。 有效请求失败或重启会清空计数，修改策略仅重置该项计数。
+        </p>
         <el-divider content-position="left">连续低缓存率扣减</el-divider>
         <el-form-item label="启用缓存率策略">
           <el-switch v-model="form.low_cache_priority_enabled" />
@@ -175,16 +181,6 @@
               v-model="form.low_cache_consecutive"
               :min="1"
               :max="1000"
-              :precision="0"
-              step-strictly
-              :disabled="!form.low_cache_priority_enabled"
-            />
-          </el-form-item>
-          <el-form-item label="低缓存策略最小输入 Token" prop="low_cache_min_input_tokens">
-            <el-input-number
-              v-model="form.low_cache_min_input_tokens"
-              :min="0"
-              :max="1000000000"
               :precision="0"
               step-strictly
               :disabled="!form.low_cache_priority_enabled"
@@ -211,14 +207,7 @@
             />
           </el-form-item>
         </div>
-        <p class="priority-help">
-          仅统计实际网关请求，按账号累计，流式请求结束后计算一次。有效低缓存请求不增加优先级，连续达到次数后扣减并清零。
-          总输入
-          Token（含缓存部分）低于门槛的成功请求跳过缓存策略，不累加、不清零、不加分；首字慢策略仍独立计算。设为
-          0 关闭门槛过滤。
-          缓存达标、请求失败或缓存数据缺失/异常会清零；成功且缓存达标或无法评估时仍按原规则加分。
-          计数仅保存在当前进程内存中，重启或修改缓存策略后清零；账号测试和定时监控不参与统计。
-        </p>
+        <p class="priority-help">缓存率严格低于阈值时累计，达到阈值或缺少有效缓存数据时清零。</p>
         <el-divider content-position="left">连续首字慢扣减</el-divider>
         <el-form-item label="启用首字慢策略">
           <el-switch v-model="form.slow_first_token_enabled" />
@@ -256,16 +245,14 @@
           </el-form-item>
         </div>
         <p class="priority-help">
-          仅统计实际网关的成功流式请求，按账号累计，流结束后计算一次。首字耗时严格超过阈值时累计，达到次数后扣减并清零，不中断请求、不触发重试。
-          首字达标、请求失败或缺少首字数据会清零。与缓存率策略独立计数；任一策略判定表现不佳，本次不加分，两项同时触发时合并扣减，最低为
-          0。 计数仅保存在当前进程内存中，重启或修改本策略后清零；不影响上方首字超时配置。
+          首字耗时严格高于阈值时累计，达标或缺少首字数据时清零。不影响首字超时和重试。
         </p>
-        <el-divider content-position="left">近 N 次平均吞吐量扣减</el-divider>
+        <el-divider content-position="left">连续吞吐量低扣减</el-divider>
         <el-form-item label="启用吞吐量策略">
           <el-switch v-model="form.throughput_average_enabled" />
         </el-form-item>
         <div class="priority-row">
-          <el-form-item label="最近请求次数" prop="throughput_average_window">
+          <el-form-item label="连续低吞吐次数" prop="throughput_average_window">
             <el-input-number
               v-model="form.throughput_average_window"
               :min="1"
@@ -275,7 +262,7 @@
               :disabled="!form.throughput_average_enabled"
             />
           </el-form-item>
-          <el-form-item label="平均吞吐量低于（Token/秒）" prop="throughput_average_threshold">
+          <el-form-item label="吞吐量低于（Token/秒）" prop="throughput_average_threshold">
             <el-input-number
               v-model="form.throughput_average_threshold"
               :min="0.01"
@@ -297,8 +284,7 @@
           </el-form-item>
         </div>
         <p class="priority-help">
-          每个账号在内存中保留最近设定次数的真实网关请求吞吐量；窗口满后计算有效吞吐量平均值，低于阈值时扣减一次，持续低于期间不重复扣减，恢复达标后重新触发。失败或无效吞吐量占窗口位置但不按
-          0 参与平均。重启或修改策略后重新积累，账号测试和定时监控不参与。
+          单次吞吐量严格低于阈值时累计，达标或缺少有效吞吐量时清零。持续低于阈值时，每满设定次数扣减一次。
         </p>
       </el-form>
     </el-card>
@@ -386,7 +372,6 @@ const form = reactive<Settings>({
   low_cache_priority_enabled: false,
   low_cache_consecutive: 5,
   low_cache_threshold_percent: 85,
-  low_cache_min_input_tokens: 2048,
   low_cache_priority_penalty: 3,
   slow_first_token_enabled: false,
   slow_first_token_consecutive: 5,
@@ -438,9 +423,6 @@ const priorityRules: FormRules<Settings> = {
   slow_first_token_consecutive: [{ ...penaltyRule, max: 1000, message: '请输入 1 到 1000 的整数' }],
   slow_first_token_threshold_seconds: [
     { ...penaltyRule, max: 86400, message: '请输入 1 到 86400 的整数' },
-  ],
-  low_cache_min_input_tokens: [
-    { ...penaltyRule, min: 0, max: 1000000000, message: '请输入 0 到 1000000000 的整数' },
   ],
   low_cache_consecutive: [{ ...penaltyRule, max: 1000, message: '请输入 1 到 1000 的整数' }],
   low_cache_threshold_percent: [{ ...penaltyRule, max: 100, message: '请输入 1 到 100 的整数' }],

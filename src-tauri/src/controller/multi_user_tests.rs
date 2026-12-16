@@ -25,7 +25,7 @@ async fn setup() -> Arc<ServerState> {
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
     let settings = Settings {
         upstream_proxy_enabled: false,
-        low_cache_min_input_tokens: 4096,
+        low_cache_consecutive: 41,
         ..Settings::default()
     };
     let hash = auth_service::hash_password("owner-password").await.unwrap();
@@ -640,18 +640,18 @@ async fn business_reads_writes_models_settings_monitors_and_cleanup_are_scoped()
     let mut custom = b.settings.read().await.clone();
     custom.upstream_proxy_enabled = true;
     custom.upstream_proxy_url = "http://127.0.0.1:9999".into();
-    custom.low_cache_min_input_tokens = 8192;
+    custom.low_cache_consecutive = 82;
     settings_service::update(&b.pool, false, &b.settings, custom)
         .await
         .unwrap();
     assert!(!a.settings.read().await.upstream_proxy_enabled);
-    assert_eq!(a.settings.read().await.low_cache_min_input_tokens, 4096);
+    assert_eq!(a.settings.read().await.low_cache_consecutive, 41);
     assert_eq!(
         settings_dao::load(&b.pool, &s.runtime_settings)
             .await
             .unwrap()
-            .low_cache_min_input_tokens,
-        8192
+            .low_cache_consecutive,
+        82
     );
     for (db, expected) in [(&a.pool, 110), (&b.pool, 910)] {
         daily_statistics_dao::archive_day(
@@ -784,7 +784,7 @@ async fn initial_import_is_transactional_and_never_overwrites_changed_credential
     let s = setup().await;
     let db = UserDb::new(s.pool.clone(), "local");
     let mut changed = settings_dao::load(&db, &s.runtime_settings).await.unwrap();
-    changed.low_cache_min_input_tokens = 16384;
+    changed.low_cache_consecutive = 163;
     settings_dao::save(&db, &changed).await.unwrap();
     user_dao::initialize_owner(&s.pool, "replaced", "bad-hash", None, &Settings::default())
         .await
@@ -797,8 +797,8 @@ async fn initial_import_is_transactional_and_never_overwrites_changed_credential
         settings_dao::load(&db, &Settings::default())
             .await
             .unwrap()
-            .low_cache_min_input_tokens,
-        16384
+            .low_cache_consecutive,
+        163
     );
     let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM user_settings WHERE key IN ('host','port','local_token','launch_at_login')").fetch_one(&s.pool).await.unwrap();
     assert_eq!(count, 0);
@@ -969,10 +969,10 @@ async fn failed_settings_transaction_preserves_database_and_runtime() {
     let owner = user_dao::get(&s.pool, "local").await.unwrap();
     let a = s.user_state(&owner).await.unwrap();
     let before = a.settings.read().await.clone();
-    sqlx::query("CREATE TRIGGER reject_setting BEFORE INSERT ON user_settings WHEN NEW.key='low_cache_min_input_tokens' AND NEW.value_json='9999' BEGIN SELECT RAISE(ABORT,'fixture failure'); END").execute(&s.pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_setting BEFORE INSERT ON user_settings WHEN NEW.key='low_cache_consecutive' AND NEW.value_json='999' BEGIN SELECT RAISE(ABORT,'fixture failure'); END").execute(&s.pool).await.unwrap();
     let mut changed = before.clone();
     changed.first_token_timeout_seconds = 7;
-    changed.low_cache_min_input_tokens = 9999;
+    changed.low_cache_consecutive = 999;
     assert!(
         settings_service::update(&a.pool, false, &a.settings, changed)
             .await
@@ -989,10 +989,7 @@ async fn failed_settings_transaction_preserves_database_and_runtime() {
         loaded.first_token_timeout_seconds,
         before.first_token_timeout_seconds
     );
-    assert_eq!(
-        loaded.low_cache_min_input_tokens,
-        before.low_cache_min_input_tokens
-    );
+    assert_eq!(loaded.low_cache_consecutive, before.low_cache_consecutive);
 }
 
 #[tokio::test]
