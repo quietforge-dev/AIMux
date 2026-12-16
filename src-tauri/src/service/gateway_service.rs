@@ -113,7 +113,6 @@ pub async fn forward(
         } {
             Ok(value) => value,
             Err(error) => {
-                cache_priority.lock().await.reset(cache_ticket.as_ref());
                 tracing::error!(
                     trace_id = %trace_id,
                     account_id = %account.id,
@@ -177,7 +176,6 @@ pub async fn forward(
             .unwrap_or("application/json")
             .to_owned();
         if !status.is_success() {
-            cache_priority.lock().await.reset(cache_ticket.as_ref());
             let bytes = response.bytes().await.unwrap_or_default();
             let message = response_body(&bytes);
             tracing::error!(
@@ -229,7 +227,6 @@ pub async fn forward(
             {
                 Ok(chunk) => chunk,
                 Err(error) => {
-                    cache_priority.lock().await.reset(cache_ticket.as_ref());
                     let error_code = error.error_code();
                     let status_code = error.status_code();
                     let message = error.message();
@@ -488,6 +485,7 @@ pub async fn forward(
                             &pool_for_stream,
                             &account_for_stream.id,
                             cache_ticket.as_ref(),
+                            true,
                             tokens.0,
                             tokens.3,
                             first_token_ms,
@@ -501,7 +499,7 @@ pub async fn forward(
                     cache_priority_for_stream
                         .lock()
                         .await
-                        .reset(cache_ticket.as_ref());
+                        .reset_failed_stream(cache_ticket.as_ref(), tokens.0);
                     if !success && !downstream_failed {
                         let _ = account_service::record_failure(
                             &pool_for_stream,
@@ -533,7 +531,6 @@ pub async fn forward(
         let bytes = match response.bytes().await {
             Ok(bytes) => bytes,
             Err(error) => {
-                cache_priority.lock().await.reset(cache_ticket.as_ref());
                 let (status, code) = if error.is_timeout() {
                     (StatusCode::GATEWAY_TIMEOUT, "upstream_timeout")
                 } else {
@@ -600,6 +597,7 @@ pub async fn forward(
                 pool,
                 &account.id,
                 cache_ticket.as_ref(),
+                false,
                 tokens.0,
                 tokens.3,
                 None,

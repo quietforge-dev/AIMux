@@ -11,10 +11,7 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
         ("请求失败", settings.request_failure_priority_penalty),
         ("低缓存率", settings.low_cache_priority_penalty),
         ("连续首字慢", settings.slow_first_token_priority_penalty),
-        (
-            "近 N 次平均吞吐量",
-            settings.throughput_average_priority_penalty,
-        ),
+        ("连续吞吐量低", settings.throughput_average_priority_penalty),
     ] {
         if !(1..=8).contains(&penalty) {
             return Err(format!("{name}优先级扣减数必须为 1 到 8"));
@@ -30,12 +27,12 @@ pub fn validate(settings: &Settings) -> Result<(), String> {
         return Err("首字慢阈值必须为 1 到 86400 秒".into());
     }
     if !(1..=1000).contains(&settings.throughput_average_window) {
-        return Err("最近吞吐量请求数必须为 1 到 1000".into());
+        return Err("连续低吞吐次数必须为 1 到 1000".into());
     }
     if !settings.throughput_average_threshold.is_finite()
         || !(0.01..=100000.0).contains(&settings.throughput_average_threshold)
     {
-        return Err("平均吞吐量阈值必须为 0.01 到 100000 Token/秒".into());
+        return Err("吞吐量阈值必须为 0.01 到 100000 Token/秒".into());
     }
     if !(1..=100).contains(&settings.low_cache_threshold_percent) {
         return Err("缓存率阈值必须为 1 到 100%".into());
