@@ -1,17 +1,15 @@
 use crate::database::UserDb;
 use crate::{dao::model_dao, error::AppError, schema::model_schema::ModelView};
 
-const DEFAULTS: [(&str, &str, &str); 10] = [
-    ("openai", "openai", "gpt-6-astra"),
+const DEFAULTS: [(&str, &str, &str); 8] = [
     ("openai", "openai", "gpt-6.2-astra"),
     ("openai", "openai", "gpt-6.3-astra"),
     ("openai", "openai", "gpt-6.1-sol"),
     ("openai", "openai", "gpt-6.2-sol"),
     ("openai", "openai", "gpt-6.1-terra"),
-    ("openai", "openai", "gpt-6-luna"),
-    ("anthropic", "anthropic", "claude-sonnet-5-5"),
+    ("anthropic", "anthropic", "claude-sonnet-5-6"),
     ("anthropic", "anthropic", "claude-fable-5-1"),
-    ("anthropic", "anthropic", "claude-opus-5-5"),
+    ("anthropic", "anthropic", "claude-opus-5-6"),
 ];
 
 pub async fn seed(pool: &UserDb) -> Result<(), AppError> {
