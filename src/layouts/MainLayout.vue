@@ -1,6 +1,6 @@
 <template>
   <el-container class="shell">
-    <el-aside width="214px" class="sidebar">
+    <el-aside :width="sidebarWidth + 'px'" class="sidebar">
       <div class="brand"><span class="brand-mark">A</span><span>AIMux</span></div>
       <el-menu :default-active="route.path" router class="nav">
         <el-menu-item index="/models"
@@ -60,6 +60,23 @@
         <div class="version">v{{ app.version }}</div>
       </div>
     </el-aside>
+    <div
+      class="sidebar-resizer"
+      role="separator"
+      tabindex="0"
+      aria-label="调整菜单宽度"
+      aria-orientation="vertical"
+      :aria-valuemin="MIN_WIDTH"
+      :aria-valuemax="MAX_WIDTH"
+      :aria-valuenow="sidebarWidth"
+      @pointerdown="startResize"
+      @pointermove="resize"
+      @lostpointercapture="finishResize"
+      @dblclick="saveWidth(DEFAULT_WIDTH)"
+      @keydown.left.prevent="saveWidth(sidebarWidth - 10)"
+      @keydown.right.prevent="saveWidth(sidebarWidth + 10)"
+      @keydown.enter.prevent="saveWidth(DEFAULT_WIDTH)"
+    />
     <el-main class="main"><router-view /></el-main>
   </el-container>
   <AppUpdateDialog
@@ -75,7 +92,7 @@
   />
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { invoke } from '@tauri-apps/api/core';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -106,6 +123,48 @@ const logout = async () => {
 };
 const app = useAppStore();
 const clock = computed(() => app.now.toLocaleTimeString('zh-CN', { hour12: false }));
+
+const WIDTH_KEY = 'aimux.ui.sidebar-width.v1';
+const DEFAULT_WIDTH = 160;
+const MIN_WIDTH = 140;
+const MAX_WIDTH = 300;
+const clampWidth = (width: number) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(width)));
+
+const sidebarWidth = ref(DEFAULT_WIDTH);
+try {
+  const stored = Number(localStorage.getItem(WIDTH_KEY));
+  if (Number.isInteger(stored) && stored >= MIN_WIDTH && stored <= MAX_WIDTH) {
+    sidebarWidth.value = stored;
+  }
+} catch {
+  // 本地存储不可用时使用默认宽度。
+}
+
+const saveWidth = (width: number) => {
+  sidebarWidth.value = clampWidth(width);
+  try {
+    if (sidebarWidth.value === DEFAULT_WIDTH) localStorage.removeItem(WIDTH_KEY);
+    else localStorage.setItem(WIDTH_KEY, String(sidebarWidth.value));
+  } catch {
+    // 存储失败不影响本次调整。
+  }
+};
+
+let drag: { id: number; x: number; width: number } | undefined;
+const startResize = (event: PointerEvent) => {
+  if (event.button !== 0 || !event.isPrimary || drag) return;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  drag = { id: event.pointerId, x: event.clientX, width: sidebarWidth.value };
+};
+const resize = (event: PointerEvent) => {
+  if (drag?.id !== event.pointerId) return;
+  sidebarWidth.value = clampWidth(drag.width + event.clientX - drag.x);
+};
+const finishResize = (event: PointerEvent) => {
+  if (drag?.id !== event.pointerId) return;
+  drag = undefined;
+  saveWidth(sidebarWidth.value);
+};
 
 const GITHUB_URL = 'https://github.com/quietforge-dev/AIMux';
 const AUTO_UPDATE_INITIAL_DELAY_MS = 5_000;
@@ -201,6 +260,25 @@ const openReleasePage = async () => {
 .shell {
   height: 100vh;
 }
+.sidebar-resizer {
+  flex: 0 0 8px;
+  margin: 0 -4px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+
+  &:hover,
+  &:active,
+  &:focus-visible {
+    background: linear-gradient(
+      to right,
+      transparent 3px,
+      var(--el-color-primary) 3px 5px,
+      transparent 5px
+    );
+  }
+}
 .sidebar {
   background: #172033;
   color: #d9e1ee;
@@ -212,7 +290,7 @@ const openReleasePage = async () => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 22px;
+  padding: 0 16px;
   font-size: 20px;
   font-weight: 700;
 }
@@ -226,6 +304,7 @@ const openReleasePage = async () => {
   place-items: center;
 }
 .nav {
+  --el-menu-base-level-padding: 16px;
   border: 0;
   background: transparent;
   flex: 1;
@@ -242,7 +321,7 @@ const openReleasePage = async () => {
   background: #202e49;
 }
 .sidebar-foot {
-  padding: 18px 22px;
+  padding: 18px 16px;
   color: #aab7cb;
   font-size: 13px;
   line-height: 1.9;

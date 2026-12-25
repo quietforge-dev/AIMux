@@ -1,7 +1,6 @@
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <h2 class="page-title">设置</h2>
+    <div class="page-toolbar page-toolbar-end">
       <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
     </div>
     <el-card class="settings-card">

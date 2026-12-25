@@ -1,8 +1,8 @@
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <h2 class="page-title">使用记录</h2>
-      <div>
+    <div class="page-toolbar page-toolbar-end">
+      <div class="usage-actions">
+        <el-switch v-model="autoRefresh" active-text="自动刷新" aria-label="自动刷新" />
         <el-button @click="reset">重置</el-button>
         <el-button :disabled="!hasCustomWidths" @click="resetColumnWidths">恢复默认列宽</el-button>
         <el-button @click="cleanupVisible = true">清除历史记录</el-button>
@@ -173,7 +173,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { usageApi, type UsageFilterState, type UsageRecord } from '../../api/usage';
 import UsageCleanupDialog from '../../components/usage/UsageCleanupDialog.vue';
@@ -189,6 +189,7 @@ const items = ref<UsageRecord[]>([]);
 const total = ref(0);
 const page = ref(1);
 const loading = ref(false);
+const autoRefresh = ref(true);
 const filters = reactive<UsageFilterState>({
   account_name: '',
   model: '',
@@ -350,21 +351,30 @@ const cacheRateClass = (record: UsageRecord) => {
   return '';
 };
 
-let refreshTimer: ReturnType<typeof setInterval> | undefined;
-
-onMounted(() => {
-  load();
-  refreshTimer = setInterval(() => {
+watch(
+  autoRefresh,
+  (enabled, _, onCleanup) => {
+    if (!enabled) return;
     if (!loading.value) load();
-  }, 3000);
-});
-
-onUnmounted(() => {
-  if (refreshTimer) clearInterval(refreshTimer);
-});
+    const timer = setInterval(() => {
+      if (!loading.value) load();
+    }, 10_000);
+    onCleanup(() => clearInterval(timer));
+  },
+  { immediate: true },
+);
 </script>
 
 <style scoped>
+.usage-actions {
+  display: flex;
+  align-items: center;
+}
+
+.usage-actions .el-switch {
+  margin-right: 12px;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

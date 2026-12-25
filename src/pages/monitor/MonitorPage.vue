@@ -1,10 +1,10 @@
 <template>
   <div class="page">
     <div class="page-toolbar">
-      <h2 class="page-title">监控管理</h2>
       <div class="monitor-actions">
         <el-switch
           v-model="enabled"
+          size="small"
           active-text="账号监控"
           :loading="savingEnabled"
           :disabled="savingRange || savingOptions || loading"
@@ -17,7 +17,7 @@
           multiple
           collapse-tags
           collapse-tags-tooltip
-          :max-collapse-tags="2"
+          :max-collapse-tags="1"
           :disabled="savingRange || savingEnabled || savingOptions || loading"
           placeholder="选择星期"
           @change="changeRange"
@@ -31,7 +31,6 @@
         </el-select>
         <el-time-picker
           v-model="timeRange"
-          class="time-range-picker"
           is-range
           format="HH:mm"
           range-separator="至"
@@ -40,40 +39,49 @@
           :disabled="savingRange || savingEnabled || savingOptions || loading"
           @change="changeRange"
         />
-        <span v-if="enabled && !inWindow" class="window-hint">当前不在监控计划内</span>
-        <span class="range-label">检测间隔</span>
-        <el-select
-          v-model="intervalMinutes"
-          class="interval-select"
-          :disabled="savingConfig || loading"
-          @change="changeOptions"
-        >
-          <el-option
-            v-for="minutes in 9"
-            :key="minutes"
-            :label="`${minutes + 1} 分钟`"
-            :value="minutes + 1"
+        <div class="option-group">
+          <span class="range-label">检测间隔</span>
+          <el-select
+            v-model="intervalMinutes"
+            class="interval-select"
+            :disabled="savingConfig || loading"
+            @change="changeOptions"
+          >
+            <el-option
+              v-for="minutes in 9"
+              :key="minutes"
+              :label="`${minutes + 1} 分钟`"
+              :value="minutes + 1"
+            />
+          </el-select>
+        </div>
+        <div class="option-group">
+          <span class="range-label">最近记录数</span>
+          <el-input-number
+            v-model="recentCount"
+            controls-position="right"
+            :min="10"
+            :max="40"
+            :precision="0"
+            :step="1"
+            :disabled="savingConfig || loading"
+            @change="changeOptions"
           />
-        </el-select>
-        <span class="range-label">最近记录数</span>
-        <el-input-number
-          v-model="recentCount"
-          :min="10"
-          :max="40"
-          :precision="0"
-          :step="1"
-          :disabled="savingConfig || loading"
-          @change="changeOptions"
-        />
+        </div>
         <el-switch
           v-model="showCheckDuration"
+          size="small"
           active-text="显示耗时"
           @change="persistShowCheckDuration"
         />
-        <span v-if="savingOptions" class="range-label">正在保存...</span>
         <el-button :loading="loading" :disabled="savingConfig" @click="load">刷新</el-button>
         <el-button :disabled="!hasCustomWidths" @click="resetColumnWidths">恢复默认列宽</el-button>
       </div>
+    </div>
+
+    <div v-if="savingOptions || (enabled && !inWindow)" class="monitor-status">
+      <span v-if="enabled && !inWindow" class="window-hint">当前不在监控计划内</span>
+      <span v-if="savingOptions" class="range-label">正在保存...</span>
     </div>
 
     <el-table
@@ -485,23 +493,45 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.monitor-actions {
+.page-toolbar {
+  white-space: nowrap;
+}
+.monitor-actions,
+.option-group,
+.monitor-status {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
+}
+.monitor-actions {
   flex-wrap: wrap;
+}
+.monitor-status {
   justify-content: flex-end;
+  margin: -10px 0 8px;
 }
 .weekday-select {
-  width: 170px;
+  width: 144px;
+}
+.monitor-actions :deep(.el-select__wrapper) {
+  padding-inline: 6px;
+  gap: 4px;
 }
 
-.time-range-picker {
-  width: 240px;
+.monitor-actions :deep(.el-date-editor.el-range-editor) {
+  flex: 0 0 176px;
+  width: 176px;
 }
 
 .interval-select {
-  width: 110px;
+  width: 88px;
+}
+.option-group .el-input-number {
+  width: 80px;
+}
+.monitor-actions .el-button {
+  margin-left: 0;
+  padding-inline: 10px;
 }
 .check {
   flex-shrink: 0;
@@ -509,7 +539,7 @@ onUnmounted(() => {
 
 .range-label {
   color: #606266;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .window-hint {

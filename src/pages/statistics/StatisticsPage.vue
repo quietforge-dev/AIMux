@@ -1,7 +1,6 @@
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <h2 class="page-title">数据统计</h2>
+    <div class="page-toolbar page-toolbar-end">
       <div>
         <el-button :loading="loading" @click="load">刷新</el-button>
         <el-button :disabled="!hasCustomWidths" @click="resetColumnWidths">恢复默认列宽</el-button>

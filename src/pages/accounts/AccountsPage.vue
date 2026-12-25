@@ -1,7 +1,6 @@
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <h2 class="page-title">账号管理</h2>
+    <div class="page-toolbar page-toolbar-end">
       <div>
         <el-button :loading="store.loading" @click="load">刷新</el-button>
         <el-button :disabled="!hasCustomWidths" @click="resetColumnWidths">恢复默认列宽</el-button>

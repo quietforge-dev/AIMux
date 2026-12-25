@@ -1,11 +1,8 @@
 <template>
   <div class="page">
     <div class="page-toolbar">
-      <div>
-        <h2 class="page-title">倍率监控</h2>
-        <div class="page-description">
-          按账号检查 Sub2API 或 New API 倍率，同步到本地倍率默认关闭。
-        </div>
+      <div class="page-description">
+        按账号检查 Sub2API 或 New API 倍率，同步到本地倍率默认关闭。
       </div>
       <div class="page-actions">
         <el-button :loading="loading" @click="load">刷新</el-button>
@@ -320,7 +317,6 @@ onMounted(load);
 
 <style scoped>
 .page-description {
-  margin-top: 5px;
   color: #7b8494;
   font-size: 13px;
 }

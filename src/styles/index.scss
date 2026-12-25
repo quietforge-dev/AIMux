@@ -20,10 +20,8 @@ body {
   align-items: center;
   margin-bottom: 16px;
 }
-.page-title {
-  font-size: 20px;
-  font-weight: 650;
-  margin: 0;
+.page-toolbar-end {
+  justify-content: flex-end;
 }
 .muted {
   color: #7b8494;
@@ -31,6 +29,11 @@ body {
 .compact-table {
   --el-table-header-bg-color: #f8fafc;
   --el-table-row-hover-bg-color: #f4f8ff;
+
+  .el-table__body {
+    --el-font-size-base: 13px;
+    font-size: var(--el-font-size-base);
+  }
 }
 .danger-text {
   color: #b42318;
