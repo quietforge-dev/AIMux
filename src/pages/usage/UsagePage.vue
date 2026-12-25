@@ -41,6 +41,7 @@
       border
       stripe
       class="compact-table"
+      scrollbar-always-on
       @header-dragend="handleColumnResize"
     >
       <el-table-column
@@ -375,8 +376,18 @@ watch(
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.metric {
+  padding: 8px 12px;
+}
+
+.metric-value {
+  margin-top: 4px;
+  font-size: 20px;
+  line-height: 1.25;
 }
 
 @media (max-width: 1100px) {

@@ -30,6 +30,7 @@
       :data="accounts"
       border
       class="compact-table"
+      scrollbar-always-on
       @header-dragend="handleColumnResize"
     >
       <el-table-column

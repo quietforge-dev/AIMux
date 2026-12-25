@@ -12,13 +12,44 @@ body {
   min-width: 1100px;
 }
 .page {
-  padding: 20px 24px;
+  padding: 14px 24px;
 }
 .page-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
+}
+.page-toolbar,
+.page-filters {
+  --el-component-size: 28px;
+  --el-font-size-base: 13px;
+
+  .el-button {
+    height: var(--el-component-size);
+    padding: 5px 12px;
+  }
+
+  .el-select__wrapper {
+    min-height: var(--el-component-size);
+    padding-block: 2px;
+    font-size: var(--el-font-size-base);
+  }
+
+  .el-date-editor,
+  .el-input-number,
+  .el-switch:not(.el-switch--small) {
+    height: var(--el-component-size);
+  }
+
+  .el-form-item__content {
+    line-height: var(--el-component-size);
+  }
+
+  .el-range-editor .el-range-input {
+    height: 100%;
+    line-height: normal;
+  }
 }
 .page-toolbar-end {
   justify-content: flex-end;
@@ -29,6 +60,32 @@ body {
 .compact-table {
   --el-table-header-bg-color: #f8fafc;
   --el-table-row-hover-bg-color: #f4f8ff;
+
+  &.el-table--scrollable-x .el-table__body-wrapper > .el-scrollbar {
+    > .el-scrollbar__wrap > .el-scrollbar__view {
+      padding-bottom: 10px;
+    }
+
+    > .el-scrollbar__bar.is-horizontal {
+      --el-scrollbar-bg-color: #64748b;
+      --el-scrollbar-opacity: 0.8;
+      --el-scrollbar-hover-bg-color: #475569;
+      --el-scrollbar-hover-opacity: 1;
+      height: 8px;
+    }
+  }
+
+  th.el-table__cell {
+    padding-block: 5px;
+  }
+
+  td.el-table__cell {
+    padding-block: 4px;
+
+    .cell {
+      line-height: 20px;
+    }
+  }
 
   .el-table__body {
     --el-font-size-base: 13px;

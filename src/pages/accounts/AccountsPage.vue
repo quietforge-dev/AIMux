@@ -11,7 +11,7 @@
       </div>
     </div>
 
-    <div class="account-filters">
+    <div class="page-filters account-filters">
       <el-input
         v-model="nameFilter"
         clearable
@@ -37,6 +37,7 @@
       :data="store.items"
       v-loading="store.loading"
       class="compact-table"
+      scrollbar-always-on
       border
       stripe
       @header-dragend="handleColumnResize"

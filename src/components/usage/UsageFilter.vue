@@ -1,5 +1,5 @@
 <template>
-  <el-form inline class="usage-filter" @submit.prevent="emit('query')">
+  <el-form inline class="page-filters usage-filter" @submit.prevent="emit('query')">
     <el-form-item class="account-filter">
       <el-input v-model="filters.account_name" placeholder="账号名称" clearable />
     </el-form-item>
@@ -55,7 +55,6 @@ const emit = defineEmits<{ query: [] }>();
   align-items: center;
   flex-wrap: wrap;
   gap: 0 8px;
-  margin-bottom: 10px;
 }
 
 .usage-filter :deep(.el-form-item) {
