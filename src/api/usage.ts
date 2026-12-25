@@ -50,9 +50,9 @@ export const usageApi = {
   detail: (id: string) => get<UsageRecord>(`/api/usage/records/${id}`),
   cleanup: (days: number) => del<{ deleted: number }>(`/api/usage/records/expired?days=${days}`),
   statistics: () => get<Statistics>('/api/usage/statistics'),
-  cacheRateDistribution: (accountId: string) =>
+  cacheRateDistribution: (accountId: string, days?: number) =>
     get<{ labels: string[]; counts: number[] }>(
-      `/api/usage/cache-distribution/${encodeURIComponent(accountId)}`,
+      `/api/usage/cache-distribution/${encodeURIComponent(accountId)}${days ? `?days=${days}` : ''}`,
     ),
 };
 export type TokenSummary = {

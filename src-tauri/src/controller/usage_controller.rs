@@ -36,12 +36,18 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn cache_distribution(
     State(s): State<Arc<AppState>>,
     Path(account_id): Path<String>,
+    Query(q): Query<CacheDistributionQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let counts = usage_service::cache_rate_distribution(&s.pool, &account_id).await?;
+    let days = q.days.filter(|days| matches!(days, 7 | 15 | 30));
+    let counts = usage_service::cache_rate_distribution(&s.pool, &account_id, days).await?;
     Ok(Json(serde_json::json!({
         "labels": ["80%以下", "80%(含)-90%", "90%(含)-95%", "95%以上"],
         "counts": counts
     })))
+}
+#[derive(Deserialize, Default)]
+struct CacheDistributionQuery {
+    days: Option<i64>,
 }
 async fn list(
     State(s): State<Arc<AppState>>,

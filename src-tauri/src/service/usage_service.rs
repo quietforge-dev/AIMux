@@ -40,8 +40,9 @@ pub async fn create(
 pub async fn cache_rate_distribution(
     pool: &SqlitePool,
     account_id: &str,
+    days: Option<i64>,
 ) -> Result<[i64; 4], AppError> {
-    usage_dao::cache_rate_distribution(pool, account_id).await
+    usage_dao::cache_rate_distribution(pool, account_id, days).await
 }
 
 pub async fn finish_stream(

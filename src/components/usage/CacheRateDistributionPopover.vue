@@ -13,6 +13,12 @@
       </button>
     </template>
     <div class="cache-distribution">
+      <el-radio-group v-model="range" size="small" class="range-options" @change="load">
+        <el-radio-button :value="7">7 天内</el-radio-button>
+        <el-radio-button :value="15">15 天内</el-radio-button>
+        <el-radio-button :value="30">30 天内</el-radio-button>
+        <el-radio-button :value="undefined">全部</el-radio-button>
+      </el-radio-group>
       <div v-if="loading" class="empty">加载中…</div>
       <div v-else-if="error" class="empty">{{ error }}</div>
       <template v-else>
@@ -39,6 +45,7 @@ const loading = ref(false);
 const error = ref('');
 const labels = ref<string[]>([]);
 const counts = ref<number[]>([]);
+const range = ref<number | undefined>(7);
 const bars = computed(() => {
   const max = Math.max(1, ...counts.value);
   return labels.value.map((label, index) => {
@@ -52,7 +59,7 @@ const load = async () => {
   loading.value = true;
   error.value = '';
   try {
-    const result = await usageApi.cacheRateDistribution(accountId.value);
+    const result = await usageApi.cacheRateDistribution(accountId.value, range.value);
     labels.value = result.labels;
     counts.value = result.counts;
   } catch (cause) {
@@ -73,6 +80,13 @@ const load = async () => {
 }
 .cache-distribution {
   font-size: 12px;
+}
+.range-options {
+  display: flex;
+  margin-bottom: 10px;
+}
+.range-options :deep(.el-radio-button__inner) {
+  padding: 5px 8px;
 }
 .chart {
   display: flex;
