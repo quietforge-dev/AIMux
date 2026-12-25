@@ -191,6 +191,9 @@ impl ServerState {
                     tokio::spawn(crate::background::account_status_task::run(state.clone())),
                     tokio::spawn(crate::background::daily_statistics_task::run(state.clone())),
                     tokio::spawn(crate::background::monitor_task::run(state.clone())),
+                    tokio::spawn(crate::background::monitor_cleanup_task::run(
+                        state.pool.clone(),
+                    )),
                     tokio::spawn(crate::background::multiplier_monitor_task::run(state)),
                 ];
             }
@@ -223,7 +226,7 @@ mod tests {
         let state = ServerState::testing(pool, settings, false);
         state.sync_tasks().await.unwrap();
         assert_eq!(state.users.lock().await.len(), 2);
-        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 5);
+        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 6);
         let runtime = state.user_state(&user).await.unwrap();
         let owner = state
             .user_state(&user_dao::get(&state.pool, "local").await.unwrap())
@@ -242,6 +245,6 @@ mod tests {
             .await
             .unwrap();
         state.sync_tasks().await.unwrap();
-        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 5);
+        assert_eq!(state.users.lock().await[&user.id].tasks.len(), 6);
     }
 }

@@ -7,6 +7,7 @@ pub mod cache_rate_estimator;
 pub mod daily_statistics_service;
 pub mod gateway_service;
 pub mod model_service;
+pub mod monitor_cleanup_service;
 pub mod multiplier_monitor_service;
 pub mod multiplier_query;
 pub mod scheduler_service;

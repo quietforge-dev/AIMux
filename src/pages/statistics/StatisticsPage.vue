@@ -30,6 +30,7 @@
       :data="accounts"
       border
       class="compact-table"
+      scrollbar-always-on
       @header-dragend="handleColumnResize"
     >
       <el-table-column
@@ -37,19 +38,19 @@
         prop="account_name"
         label="账号"
         :width="columnWidth('accountName')"
-        min-width="180"
+        min-width="110"
       />
       <el-table-column
         column-key="accountType"
         prop="account_type"
         label="类型"
-        :width="columnWidth('accountType', 90)"
+        :width="columnWidth('accountType', 84)"
       />
       <el-table-column
         column-key="multiplier"
         prop="multiplier"
         label="倍率"
-        :width="columnWidth('multiplier', 80)"
+        :width="columnWidth('multiplier', 56)"
       >
         <template #default="{ row }">{{ Number(row.multiplier).toFixed(2) }}</template>
       </el-table-column>
@@ -57,13 +58,13 @@
         column-key="priority"
         prop="priority"
         label="优先级"
-        :width="columnWidth('priority', 80)"
+        :width="columnWidth('priority', 64)"
       />
       <el-table-column
         column-key="totalTokens"
         label="总Token"
         :width="columnWidth('totalTokens')"
-        min-width="110"
+        min-width="88"
       >
         <template #default="{ row }">{{ formatToken(row.total_tokens) }}</template>
       </el-table-column>
@@ -71,7 +72,7 @@
         column-key="inputTokens"
         label="总输入"
         :width="columnWidth('inputTokens')"
-        min-width="110"
+        min-width="88"
       >
         <template #default="{ row }">{{ formatToken(row.input_tokens) }}</template>
       </el-table-column>
@@ -79,7 +80,7 @@
         column-key="outputTokens"
         label="总输出"
         :width="columnWidth('outputTokens')"
-        min-width="110"
+        min-width="88"
       >
         <template #default="{ row }">{{ formatToken(row.output_tokens) }}</template>
       </el-table-column>
@@ -87,7 +88,7 @@
         column-key="cachedTokens"
         label="总缓存"
         :width="columnWidth('cachedTokens')"
-        min-width="110"
+        min-width="88"
       >
         <template #default="{ row }">{{ formatToken(row.cached_tokens) }}</template>
       </el-table-column>
@@ -95,7 +96,7 @@
         column-key="cacheRate"
         label="缓存率"
         :width="columnWidth('cacheRate')"
-        min-width="100"
+        min-width="86"
       >
         <template #default="{ row }">
           <CacheRateEstimateCell :account="row" :prices="data?.cache_rate_reference_prices" />

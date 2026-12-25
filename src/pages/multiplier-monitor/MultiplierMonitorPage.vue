@@ -20,20 +20,21 @@
       v-loading="loading"
       border
       class="compact-table"
+      scrollbar-always-on
       @header-dragend="handleColumnResize"
     >
       <el-table-column
         column-key="account"
         prop="account_name"
         label="账号"
-        :width="columnWidth('account', 190)"
+        :width="columnWidth('account', 108)"
         fixed="left"
         show-overflow-tooltip
       />
-      <el-table-column column-key="protocol" label="协议" :width="columnWidth('protocol', 105)">
+      <el-table-column column-key="protocol" label="协议" :width="columnWidth('protocol', 82)">
         <template #default="{ row }">{{ row.account_type }}</template>
       </el-table-column>
-      <el-table-column column-key="platform" label="上游平台" :width="columnWidth('platform', 120)">
+      <el-table-column column-key="platform" label="上游平台" :width="columnWidth('platform', 84)">
         <template #default="{ row }">{{
           row.configured ? (row.platform_type === 'newapi' ? 'New API' : 'Sub2API') : '未配置'
         }}</template>
@@ -41,24 +42,24 @@
       <el-table-column
         column-key="group"
         label="New API 分组"
-        :width="columnWidth('group', 150)"
+        :width="columnWidth('group', 108)"
         show-overflow-tooltip
       >
         <template #default="{ row }">{{
           row.platform_type === 'newapi' ? row.new_api_group || '-' : '-'
         }}</template>
       </el-table-column>
-      <el-table-column column-key="current" label="本地倍率" :width="columnWidth('current', 100)">
+      <el-table-column column-key="current" label="本地倍率" :width="columnWidth('current', 76)">
         <template #default="{ row }">{{ row.account_multiplier.toFixed(2) }}</template>
       </el-table-column>
-      <el-table-column column-key="remote" label="上游倍率" :width="columnWidth('remote', 100)">
+      <el-table-column column-key="remote" label="上游倍率" :width="columnWidth('remote', 76)">
         <template #default="{ row }">
           {{
             row.last_remote_multiplier == null ? '-' : Number(row.last_remote_multiplier).toFixed(2)
           }}
         </template>
       </el-table-column>
-      <el-table-column column-key="sync" label="同步倍率" :width="columnWidth('sync', 105)">
+      <el-table-column column-key="sync" label="同步倍率" :width="columnWidth('sync', 76)">
         <template #default="{ row }"
           ><el-tag
             v-if="row.configured"
@@ -68,7 +69,7 @@
           ><span v-else class="muted">-</span></template
         >
       </el-table-column>
-      <el-table-column column-key="enabled" label="监控" :width="columnWidth('enabled', 100)">
+      <el-table-column column-key="enabled" label="监控" :width="columnWidth('enabled', 56)">
         <template #default="{ row }"
           ><el-switch
             :model-value="row.enabled"
@@ -79,14 +80,14 @@
       <el-table-column
         column-key="lastCheck"
         label="最近检查"
-        :width="columnWidth('lastCheck', 175)"
+        :width="columnWidth('lastCheck', 150)"
       >
         <template #default="{ row }">{{ formatTime(row.last_finished_at) }}</template>
       </el-table-column>
       <el-table-column
         column-key="lastResult"
         label="最近结果"
-        min-width="150"
+        min-width="132"
         show-overflow-tooltip
       >
         <template #default="{ row }">
@@ -102,7 +103,7 @@
       <el-table-column
         column-key="actions"
         label="操作"
-        :width="columnWidth('actions', 210)"
+        :width="columnWidth('actions', 182)"
         fixed="right"
       >
         <template #default="{ row }">

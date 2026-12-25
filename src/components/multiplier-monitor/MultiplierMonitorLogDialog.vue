@@ -10,7 +10,14 @@
       </el-select>
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
-    <el-table :data="items" v-loading="loading" border class="compact-table" height="430">
+    <el-table
+      :data="items"
+      v-loading="loading"
+      border
+      class="compact-table"
+      scrollbar-always-on
+      height="430"
+    >
       <el-table-column label="检查时间" width="170">
         <template #default="{ row }">{{ formatTime(row.started_at) }}</template>
       </el-table-column>

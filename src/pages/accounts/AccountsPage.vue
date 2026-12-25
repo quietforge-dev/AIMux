@@ -11,7 +11,7 @@
       </div>
     </div>
 
-    <div class="account-filters">
+    <div class="page-filters account-filters">
       <el-input
         v-model="nameFilter"
         clearable
@@ -37,6 +37,7 @@
       :data="store.items"
       v-loading="store.loading"
       class="compact-table"
+      scrollbar-always-on
       border
       stripe
       @header-dragend="handleColumnResize"
@@ -46,13 +47,13 @@
         prop="name"
         label="名称"
         :width="columnWidth('name')"
-        min-width="170"
+        min-width="108"
       />
       <el-table-column
         column-key="apiKey"
         label="密钥"
         :width="columnWidth('apiKey')"
-        min-width="150"
+        min-width="122"
       >
         <template #default="{ row }">
           <span class="masked-api-key">{{ maskApiKey(row.api_key) }}</span>
@@ -62,7 +63,7 @@
         column-key="multiplier"
         prop="multiplier"
         label="倍率"
-        :width="columnWidth('multiplier', 90)"
+        :width="columnWidth('multiplier', 56)"
       >
         <template #default="{ row }">
           <span>{{ Number(row.multiplier).toFixed(2) }}</span>
@@ -72,13 +73,13 @@
         column-key="type"
         prop="type"
         label="类型"
-        :width="columnWidth('type', 100)"
+        :width="columnWidth('type', 84)"
       />
       <el-table-column
         column-key="status"
         prop="status"
         label="状态"
-        :width="columnWidth('status', 100)"
+        :width="columnWidth('status', 74)"
       >
         <template #default="{ row }">
           <el-button link :type="row.status === 'active' ? 'success' : 'info'" @click="toggle(row)">
@@ -86,7 +87,7 @@
           </el-button>
         </template>
       </el-table-column>
-      <el-table-column column-key="provider" label="供应商" :width="columnWidth('provider', 140)">
+      <el-table-column column-key="provider" label="供应商" :width="columnWidth('provider', 116)">
         <template #default="{ row }">
           <ProviderLabel v-if="row.provider" :provider="row.provider" />
           <span v-else class="muted">未指定</span>
@@ -95,7 +96,7 @@
       <el-table-column
         column-key="superPriority"
         label="超级优先"
-        :width="columnWidth('superPriority', 130)"
+        :width="columnWidth('superPriority', 80)"
       >
         <template #default="{ row }">
           <AccountSuperPrioritySwitch
@@ -113,11 +114,12 @@
         column-key="priority"
         prop="priority"
         label="优先级"
-        :width="columnWidth('priority', 160)"
+        :width="columnWidth('priority', 124)"
       >
         <template #default="{ row }">
           <el-input-number
             v-model="row.priority"
+            class="priority-input"
             :min="0"
             :max="9"
             size="small"
@@ -142,19 +144,32 @@
       <el-table-column
         column-key="actions"
         label="操作"
-        :width="columnWidth('actions', 330)"
+        :width="columnWidth('actions', 148)"
         fixed="right"
       >
         <template #default="{ row }">
-          <el-button link type="primary" @click="open(row)">编辑</el-button>
-          <el-button link type="primary" title="复制账号" @click="copy(row)">
-            <el-icon><CopyDocument /></el-icon>复制
-          </el-button>
-          <el-button link type="primary" title="复制为 JSON" @click="copyJson(row)">
-            <el-icon><CopyDocument /></el-icon>JSON
-          </el-button>
-          <el-button link type="warning" @click="test(row)">测试</el-button>
-          <el-button link type="danger" @click="remove(row)">删除</el-button>
+          <div class="account-actions">
+            <el-button link type="primary" @click="open(row)">编辑</el-button>
+            <el-button link type="warning" @click="test(row)">测试</el-button>
+            <el-dropdown trigger="click" placement="bottom-end">
+              <el-button link type="primary">
+                更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item :icon="CopyDocument" @click="copy(row)"
+                    >复制账号</el-dropdown-item
+                  >
+                  <el-dropdown-item :icon="DocumentCopy" @click="copyJson(row)"
+                    >复制为 JSON</el-dropdown-item
+                  >
+                  <el-dropdown-item divided @click="remove(row)">
+                    <span class="danger-text">删除</span>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -217,7 +232,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { CopyDocument, Upload } from '@element-plus/icons-vue';
+import { ArrowDown, CopyDocument, DocumentCopy, Upload } from '@element-plus/icons-vue';
 import { accountsApi, type Account } from '../../api/accounts';
 import { useAccountsStore } from '../../stores/accounts';
 import { useModelsStore } from '../../stores/models';
@@ -526,6 +541,21 @@ onMounted(load);
 </script>
 
 <style scoped>
+.priority-input {
+  width: 100%;
+  max-width: 110px;
+}
+
+.account-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.account-actions .el-button {
+  margin-left: 0;
+}
+
 .account-filters {
   display: flex;
   align-items: center;

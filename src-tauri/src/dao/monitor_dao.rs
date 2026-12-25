@@ -1,6 +1,21 @@
 use crate::database::UserDb;
 use crate::{error::AppError, model::monitor_record::MonitorRecord};
 
+pub async fn delete_before_batch(pool: &UserDb, cutoff: &str, limit: i64) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        "DELETE FROM monitor_records WHERE user_id=?1 AND rowid IN (
+            SELECT rowid FROM monitor_records
+            WHERE user_id=?1 AND checked_at < ?2 ORDER BY checked_at, id LIMIT ?3
+        )",
+    )
+    .bind(pool.user_id())
+    .bind(cutoff)
+    .bind(limit)
+    .execute(pool.raw())
+    .await?;
+    Ok(result.rows_affected())
+}
+
 pub async fn list_grouped(
     pool: &UserDb,
     ids: &[String],

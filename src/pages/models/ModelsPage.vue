@@ -31,6 +31,7 @@
       v-loading="loading"
       border
       class="compact-table"
+      scrollbar-always-on
       @header-dragend="handleColumnResize"
     >
       <el-table-column
@@ -38,13 +39,13 @@
         prop="name"
         label="模型名称"
         :width="columnWidth('name')"
-        min-width="260"
+        min-width="200"
       />
       <el-table-column
         column-key="provider"
         prop="provider"
         label="供应商"
-        :width="columnWidth('provider', 180)"
+        :width="columnWidth('provider', 150)"
       >
         <template #default="{ row }">
           <ProviderLabel :provider="row.provider" />
@@ -54,19 +55,19 @@
         column-key="type"
         prop="type"
         label="协议类型"
-        :width="columnWidth('type', 140)"
+        :width="columnWidth('type', 100)"
       />
       <el-table-column
         column-key="isDefault"
         label="测试默认"
-        :width="columnWidth('isDefault', 130)"
+        :width="columnWidth('isDefault', 96)"
       >
         <template #default="{ row }">
           <el-tag v-if="row.is_default" type="success">默认</el-tag>
           <el-button v-else link type="primary" @click="setDefault(row)">设为默认</el-button>
         </template>
       </el-table-column>
-      <el-table-column column-key="actions" label="操作" :width="columnWidth('actions', 150)">
+      <el-table-column column-key="actions" label="操作" :width="columnWidth('actions', 100)">
         <template #default="{ row }">
           <el-button link type="primary" @click="open(row)">编辑</el-button>
           <el-button link type="danger" @click="remove(row)">删除</el-button>
