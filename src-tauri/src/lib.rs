@@ -68,6 +68,7 @@ pub fn run() {
     ));
     let statistics_state = Arc::clone(&shared);
     runtime.spawn(background::daily_statistics_task::run(statistics_state));
+    runtime.spawn(background::monitor_cleanup_task::run(shared.pool.clone()));
     let account_status_state = Arc::clone(&shared);
     runtime.spawn(async move {
         background::account_status_task::run(account_status_state).await;
@@ -180,6 +181,7 @@ pub fn run_gateway() -> Result<(), String> {
     ));
     let statistics_state = Arc::clone(&shared);
     runtime.spawn(background::daily_statistics_task::run(statistics_state));
+    runtime.spawn(background::monitor_cleanup_task::run(shared.pool.clone()));
     let account_status_state = Arc::clone(&shared);
     runtime.spawn(async move {
         background::account_status_task::run(account_status_state).await;

@@ -1,6 +1,24 @@
 use crate::{error::AppError, model::monitor_record::MonitorRecord};
 use sqlx::SqlitePool;
 
+pub async fn delete_before_batch(
+    pool: &SqlitePool,
+    cutoff: &str,
+    limit: i64,
+) -> Result<u64, AppError> {
+    let result = sqlx::query(
+        "DELETE FROM monitor_records WHERE rowid IN (
+            SELECT rowid FROM monitor_records
+            WHERE checked_at < ? ORDER BY checked_at, id LIMIT ?
+        )",
+    )
+    .bind(cutoff)
+    .bind(limit)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 pub async fn list_grouped(
     pool: &SqlitePool,
     ids: &[String],
