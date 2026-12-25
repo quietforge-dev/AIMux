@@ -47,13 +47,13 @@
         prop="name"
         label="名称"
         :width="columnWidth('name')"
-        min-width="170"
+        min-width="108"
       />
       <el-table-column
         column-key="apiKey"
         label="密钥"
         :width="columnWidth('apiKey')"
-        min-width="150"
+        min-width="122"
       >
         <template #default="{ row }">
           <span class="masked-api-key">{{ maskApiKey(row.api_key) }}</span>
@@ -63,7 +63,7 @@
         column-key="multiplier"
         prop="multiplier"
         label="倍率"
-        :width="columnWidth('multiplier', 90)"
+        :width="columnWidth('multiplier', 56)"
       >
         <template #default="{ row }">
           <span>{{ Number(row.multiplier).toFixed(2) }}</span>
@@ -73,13 +73,13 @@
         column-key="type"
         prop="type"
         label="类型"
-        :width="columnWidth('type', 100)"
+        :width="columnWidth('type', 84)"
       />
       <el-table-column
         column-key="status"
         prop="status"
         label="状态"
-        :width="columnWidth('status', 100)"
+        :width="columnWidth('status', 74)"
       >
         <template #default="{ row }">
           <el-button link :type="row.status === 'active' ? 'success' : 'info'" @click="toggle(row)">
@@ -87,7 +87,7 @@
           </el-button>
         </template>
       </el-table-column>
-      <el-table-column column-key="provider" label="供应商" :width="columnWidth('provider', 140)">
+      <el-table-column column-key="provider" label="供应商" :width="columnWidth('provider', 116)">
         <template #default="{ row }">
           <ProviderLabel v-if="row.provider" :provider="row.provider" />
           <span v-else class="muted">未指定</span>
@@ -96,7 +96,7 @@
       <el-table-column
         column-key="superPriority"
         label="超级优先"
-        :width="columnWidth('superPriority', 130)"
+        :width="columnWidth('superPriority', 80)"
       >
         <template #default="{ row }">
           <AccountSuperPrioritySwitch
@@ -114,11 +114,12 @@
         column-key="priority"
         prop="priority"
         label="优先级"
-        :width="columnWidth('priority', 160)"
+        :width="columnWidth('priority', 124)"
       >
         <template #default="{ row }">
           <el-input-number
             v-model="row.priority"
+            class="priority-input"
             :min="0"
             :max="9"
             size="small"
@@ -143,7 +144,7 @@
       <el-table-column
         column-key="actions"
         label="操作"
-        :width="columnWidth('actions', 160)"
+        :width="columnWidth('actions', 148)"
         fixed="right"
       >
         <template #default="{ row }">
@@ -540,6 +541,11 @@ onMounted(load);
 </script>
 
 <style scoped>
+.priority-input {
+  width: 100%;
+  max-width: 110px;
+}
+
 .account-actions {
   display: flex;
   align-items: center;

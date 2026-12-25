@@ -98,20 +98,20 @@
         prop="account_name"
         label="账号"
         :width="columnWidth('accountName')"
-        min-width="160"
+        min-width="98"
         fixed="left"
       />
       <el-table-column
         column-key="accountType"
         prop="account_type"
         label="类型"
-        :width="columnWidth('accountType', 90)"
+        :width="columnWidth('accountType', 80)"
       />
       <el-table-column
         column-key="multiplier"
         prop="multiplier"
         label="倍率"
-        :width="columnWidth('multiplier', 60)"
+        :width="columnWidth('multiplier', 48)"
       >
         <template #default="{ row }">{{ Number(row.multiplier).toFixed(2) }}</template>
       </el-table-column>
@@ -119,12 +119,12 @@
         column-key="priority"
         prop="priority"
         label="优先级"
-        :width="columnWidth('priority', 70)"
+        :width="columnWidth('priority', 60)"
       />
       <el-table-column
         column-key="superPriority"
         label="超级优先"
-        :width="columnWidth('superPriority', 130)"
+        :width="columnWidth('superPriority', 74)"
       >
         <template #default="{ row }">
           <AccountSuperPrioritySwitch
@@ -155,14 +155,14 @@
       <el-table-column
         column-key="lastCheckedAt"
         label="最近检查"
-        :width="columnWidth('lastCheckedAt', 170)"
+        :width="columnWidth('lastCheckedAt', 98)"
       >
         <template #default="{ row }">{{ formatTime(latest(row.records)?.checked_at) }}</template>
       </el-table-column>
       <el-table-column
         column-key="recent_200_avg_throughput"
         label="近200次平均吞吐量"
-        :width="columnWidth('recent_200_avg_throughput', 175)"
+        :width="columnWidth('recent_200_avg_throughput', 144)"
       >
         <template #header>
           <el-tooltip
@@ -178,7 +178,7 @@
       <el-table-column
         column-key="averageDuration"
         label="平均耗时"
-        :width="columnWidth('averageDuration', 90)"
+        :width="columnWidth('averageDuration', 76)"
       >
         <template #header>
           <el-tooltip
@@ -195,7 +195,7 @@
           </span>
         </template>
       </el-table-column>
-      <el-table-column column-key="result" label="结果" :width="columnWidth('result', 60)">
+      <el-table-column column-key="result" label="结果" :width="columnWidth('result', 48)">
         <template #default="{ row }">
           <span
             v-if="latest(row.records)"
@@ -210,7 +210,7 @@
         column-key="recentChecks"
         :label="`最近${displayCount}次检测记录`"
         :width="columnWidth('recentChecks')"
-        min-width="620"
+        :min-width="displayCount * 16 + 16"
       >
         <template #default="{ row }">
           <div class="checks">
@@ -534,9 +534,6 @@ onUnmounted(() => {
   margin-left: 0;
   padding-inline: 10px;
 }
-.check {
-  flex-shrink: 0;
-}
 
 .range-label {
   color: #606266;
@@ -565,7 +562,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
+  flex: 1 1 16px;
+  max-width: 20px;
   height: 20px;
   border-right: 1px solid white;
   color: #fff;

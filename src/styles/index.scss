@@ -61,6 +61,10 @@ body {
   --el-table-header-bg-color: #f8fafc;
   --el-table-row-hover-bg-color: #f4f8ff;
 
+  .el-table__cell > .cell {
+    padding-inline: 6px;
+  }
+
   &.el-table--scrollable-x .el-table__body-wrapper > .el-scrollbar {
     > .el-scrollbar__wrap > .el-scrollbar__view {
       padding-bottom: 10px;

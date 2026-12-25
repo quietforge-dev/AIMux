@@ -48,7 +48,7 @@
         column-key="startedAt"
         label="时间"
         :width="columnWidth('startedAt')"
-        min-width="110"
+        min-width="94"
       >
         <template #default="{ row }">{{ formatTime(row.started_at) }}</template>
       </el-table-column>
@@ -57,35 +57,35 @@
         prop="account_name"
         label="账号"
         :width="columnWidth('accountName')"
-        min-width="120"
+        min-width="94"
       />
       <el-table-column
         column-key="accountType"
         prop="account_type"
         label="类型"
-        :width="columnWidth('accountType', 90)"
+        :width="columnWidth('accountType', 80)"
       />
       <el-table-column
         column-key="model"
         prop="model"
         label="模型"
         :width="columnWidth('model')"
-        min-width="130"
+        min-width="122"
       />
       <el-table-column
         column-key="reasoningEffort"
         prop="reasoning_effort"
         label="推理强度"
-        :width="columnWidth('reasoningEffort', 90)"
+        :width="columnWidth('reasoningEffort', 74)"
       />
       <el-table-column
         column-key="endpoint"
         prop="endpoint"
         label="接口"
         :width="columnWidth('endpoint')"
-        min-width="140"
+        min-width="108"
       />
-      <el-table-column column-key="result" label="结果" :width="columnWidth('result', 80)">
+      <el-table-column column-key="result" label="结果" :width="columnWidth('result', 56)">
         <template #default="{ row }">
           <el-tooltip
             v-if="isFailure(row)"
@@ -99,7 +99,7 @@
           <span v-else :class="resultClass(row)">{{ resultText(row) }}</span>
         </template>
       </el-table-column>
-      <el-table-column column-key="latency" label="延迟" :width="columnWidth('latency', 110)">
+      <el-table-column column-key="latency" label="延迟" :width="columnWidth('latency', 100)">
         <template #default="{ row }">
           <div class="latency-cell">
             <div :class="(row.first_token_ms ?? 0) > 10_000 ? 'warning-text' : ''">
@@ -114,14 +114,14 @@
       <el-table-column
         column-key="throughput"
         label="吞吐量"
-        :width="columnWidth('throughput', 120)"
+        :width="columnWidth('throughput', 102)"
       >
         <template #default="{ row }">{{ formatThroughput(row) }}</template>
       </el-table-column>
       <el-table-column
         column-key="retryCount"
         label="重试次数"
-        :width="columnWidth('retryCount', 90)"
+        :width="columnWidth('retryCount', 74)"
       >
         <template #default="{ row }">{{ displayRetryCount(row.attempts) }}</template>
       </el-table-column>
@@ -129,7 +129,7 @@
         column-key="tokenUsage"
         label="Token用量"
         :width="columnWidth('tokenUsage')"
-        min-width="180"
+        min-width="178"
       >
         <template #default="{ row }">
           <div class="token-usage-cell">
@@ -150,7 +150,7 @@
       <el-table-column
         column-key="actions"
         label="操作"
-        :width="columnWidth('actions', 80)"
+        :width="columnWidth('actions', 50)"
         fixed="right"
       >
         <template #default="{ row }">

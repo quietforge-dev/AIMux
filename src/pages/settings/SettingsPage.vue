@@ -369,12 +369,60 @@ const copyAddress = async (name: string, address: string) => {
 </script>
 
 <style scoped lang="scss">
+.settings-card,
+.priority-card {
+  --el-card-padding: 14px;
+  --el-component-size: 28px;
+  --el-font-size-base: 13px;
+}
+
 .settings-form {
   max-width: 1180px;
+
+  :deep(.el-form-item) {
+    margin-bottom: 10px;
+  }
+
+  :deep(.el-form-item.is-error) {
+    margin-bottom: 18px;
+  }
+
+  :deep(.el-form-item__label),
+  :deep(.el-form-item__content) {
+    font-size: 13px;
+    line-height: var(--el-component-size);
+  }
+
+  :deep(.el-form-item__label),
+  :deep(.el-input-number),
+  :deep(.el-switch),
+  :deep(.el-button) {
+    height: var(--el-component-size);
+  }
+
+  :deep(.el-button) {
+    padding: 5px 12px;
+  }
+
+  :deep(.el-divider) {
+    margin: 16px 0;
+  }
+
+  :deep(.el-divider__text) {
+    padding-inline: 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
 }
 
 .priority-card {
-  margin-top: 16px;
+  margin-top: 10px;
+}
+
+.priority-card :deep(.el-card__header) {
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .priority-card :deep(.el-form-item__label) {
@@ -384,30 +432,34 @@ const copyAddress = async (name: string, address: string) => {
 .priority-row {
   display: flex;
   flex-wrap: wrap;
-  column-gap: 32px;
+  column-gap: 16px;
+}
+
+.priority-card :deep(.el-input-number) {
+  width: 128px;
 }
 
 .priority-help {
   margin: 0 0 0 155px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 32px;
-  row-gap: 2px;
+  gap: 10px 20px;
 }
 
 .settings-grid :deep(.el-divider) {
   grid-column: 1 / -1;
-  margin: 8px 0 18px;
+  margin: 4px 0;
 }
 
 .settings-grid :deep(.el-form-item) {
   min-width: 0;
+  margin-bottom: 0;
 }
 
 .settings-grid :deep(.el-input-number),
