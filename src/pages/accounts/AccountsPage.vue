@@ -24,6 +24,7 @@
         <el-option label="Anthropic" value="anthropic" />
       </el-select>
       <el-button type="primary" :loading="store.loading" @click="load">查询</el-button>
+      <el-button :disabled="store.loading" @click="resetFilters">重置</el-button>
     </div>
 
     <el-tabs v-model="statusFilter" class="account-status-tabs" @tab-change="() => load()">
@@ -259,6 +260,12 @@ const testModels = computed(() => {
 const load = async () => {
   const status = statusFilter.value === 'all' ? undefined : statusFilter.value;
   await Promise.all([store.load(status, nameFilter.value, typeFilter.value), models.load()]);
+};
+
+const resetFilters = () => {
+  nameFilter.value = '';
+  typeFilter.value = undefined;
+  return load();
 };
 
 const open = async (row?: Account) => {
