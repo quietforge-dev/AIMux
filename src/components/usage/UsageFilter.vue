@@ -1,49 +1,42 @@
 <template>
   <el-form inline class="usage-filter" @submit.prevent="emit('query')">
-    <el-form-item label="筛选" class="filter-label">
-      <el-input
-        v-model="filters.account_name"
-        class="account-filter"
-        placeholder="账号名称"
-        clearable
-      />
+    <el-form-item class="account-filter">
+      <el-input v-model="filters.account_name" placeholder="账号名称" clearable />
     </el-form-item>
-    <el-form-item>
-      <el-input v-model="filters.model" class="model-filter" placeholder="模型" clearable />
+    <el-form-item class="model-filter">
+      <el-input v-model="filters.model" placeholder="模型" clearable />
     </el-form-item>
-    <el-form-item>
-      <el-select v-model="filters.kind" class="select-filter" placeholder="全部类型" clearable>
+    <el-form-item class="select-filter">
+      <el-select v-model="filters.kind" placeholder="全部类型" clearable>
         <el-option label="OpenAI" value="openai" />
         <el-option label="Anthropic" value="anthropic" />
       </el-select>
     </el-form-item>
-    <el-form-item>
-      <el-select v-model="filters.success" class="select-filter" placeholder="全部结果" clearable>
+    <el-form-item class="select-filter">
+      <el-select v-model="filters.success" placeholder="全部结果" clearable>
         <el-option label="成功" :value="true" />
         <el-option label="失败" :value="false" />
       </el-select>
     </el-form-item>
-    <el-form-item>
+    <el-form-item class="date-filter">
       <el-date-picker
         v-model="filters.started_after"
-        class="date-filter"
         type="date"
         value-format="YYYY-MM-DD"
         placeholder="开始日期"
         clearable
       />
     </el-form-item>
-    <el-form-item>
+    <el-form-item class="date-filter">
       <el-date-picker
         v-model="filters.started_before"
-        class="date-filter"
         type="date"
         value-format="YYYY-MM-DD"
         placeholder="结束日期"
         clearable
       />
     </el-form-item>
-    <el-form-item class="filter-submit">
+    <el-form-item>
       <el-button type="primary" native-type="submit">查询</el-button>
     </el-form-item>
   </el-form>
@@ -66,45 +59,38 @@ const emit = defineEmits<{ query: [] }>();
 }
 
 .usage-filter :deep(.el-form-item) {
+  min-width: 0;
   margin-right: 0;
   margin-bottom: 10px;
 }
 
-.usage-filter :deep(.el-input),
-.usage-filter :deep(.el-select),
-.usage-filter :deep(.el-date-editor) {
-  flex: none;
+.usage-filter :deep(.el-form-item__content) {
+  min-width: 0;
 }
 
-.account-filter,
+.usage-filter :deep(.el-input),
+.usage-filter :deep(.el-select),
+.usage-filter :deep(.el-date-editor.el-input) {
+  width: 100%;
+}
+
+.account-filter {
+  flex: 2 1 150px;
+  max-width: 260px;
+}
+
 .model-filter {
-  width: 220px;
+  flex: 2 1 110px;
+  max-width: 220px;
 }
 
 .select-filter {
-  width: 150px;
+  flex: 1 1 116px;
+  max-width: 150px;
 }
 
 .date-filter {
-  width: 180px;
-}
-
-.filter-submit {
-  margin-left: 2px;
-}
-
-@media (max-width: 1280px) {
-  .account-filter,
-  .model-filter {
-    width: 190px;
-  }
-
-  .select-filter {
-    width: 135px;
-  }
-
-  .date-filter {
-    width: 165px;
-  }
+  flex: 1 1 152px;
+  max-width: 180px;
 }
 </style>
