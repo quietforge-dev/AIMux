@@ -36,6 +36,7 @@
 
     <el-table
       :key="tableKey"
+      row-key="id"
       :data="items"
       v-loading="loading"
       border
@@ -54,11 +55,15 @@
       </el-table-column>
       <el-table-column
         column-key="accountName"
-        prop="account_name"
         label="账号"
         :width="columnWidth('accountName')"
         min-width="94"
-      />
+      >
+        <template #default="{ row }">
+          <span>{{ row.account_name }}</span>
+          <CacheRateDistributionPopover :account-id="row.account_id" />
+        </template>
+      </el-table-column>
       <el-table-column
         column-key="accountType"
         prop="account_type"
@@ -150,11 +155,20 @@
       <el-table-column
         column-key="actions"
         label="操作"
-        :width="columnWidth('actions', 50)"
+        :width="columnWidth('actions', 120)"
+        min-width="120"
         fixed="right"
       >
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row.id)">详情</el-button>
+          <AccountStatusAction
+            v-if="row.account_id && row.account_active"
+            :account-id="row.account_id"
+            :account-name="row.account_name || '账号'"
+            status="active"
+            mode="disable"
+            @changed="load"
+          />
         </template>
       </el-table-column>
     </el-table>
@@ -180,6 +194,8 @@ import { usageApi, type UsageFilterState, type UsageRecord } from '../../api/usa
 import UsageCleanupDialog from '../../components/usage/UsageCleanupDialog.vue';
 import UsageDetailDialog from '../../components/usage/UsageDetailDialog.vue';
 import UsageFilter from '../../components/usage/UsageFilter.vue';
+import CacheRateDistributionPopover from '../../components/usage/CacheRateDistributionPopover.vue';
+import AccountStatusAction from '../../components/accounts/AccountStatusAction.vue';
 import { formatThroughput, formatThroughputValue, formatToken } from '../../utils/token';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
 

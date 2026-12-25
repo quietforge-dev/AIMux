@@ -203,6 +203,36 @@ async fn stored_usage_metrics_reads_writes_averages_and_api_remain_user_scoped()
     assert_eq!(list["total"], json!(1));
     assert_eq!(list["items"][0]["id"], json!("metrics-B"));
     assert_eq!(list["items"][0]["cache_rate"], json!(0.1));
+    assert_eq!(list["items"][0]["account_active"], true);
+    let statuses = account_dao::active_status_for_ids(&b.pool, &[aa.id.clone(), bb.id.clone()])
+        .await
+        .unwrap();
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses.get(&bb.id), Some(&true));
+
+    for (db, id, account, cached) in [
+        (&a.pool, "dist-A", &aa.id, 8500),
+        (&b.pool, "dist-B", &bb.id, 9600),
+    ] {
+        let mut row = usage(id, account, 10000);
+        row.stream = true;
+        row.cached_tokens = Some(cached);
+        usage_service::create(db, row, &Default::default())
+            .await
+            .unwrap();
+    }
+    for (account, counts) in [(&aa.id, [0, 0, 0, 0]), (&bb.id, [0, 0, 0, 1])] {
+        let (status, result) = call(
+            &s,
+            Method::GET,
+            &format!("/api/usage/cache-distribution/{account}"),
+            Some(&session),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(result["counts"], json!(counts));
+    }
 }
 
 #[tokio::test]

@@ -5,7 +5,7 @@ use crate::{
     dao::usage_dao,
     error::AppError,
     model::usage_record::UsageRecord,
-    schema::usage_schema::{UsageResponse, UsageSummary},
+    schema::usage_schema::{UsageListItem, UsageResponse, UsageSummary},
     utils::time::utc_days_ago_string,
 };
 
@@ -35,6 +35,14 @@ pub async fn create(
         }
     }
     Ok(metrics)
+}
+
+pub async fn cache_rate_distribution(
+    pool: &UserDb,
+    account_id: &str,
+    days: Option<i64>,
+) -> Result<[i64; 4], AppError> {
+    usage_dao::cache_rate_distribution(pool, account_id, days).await
 }
 
 pub async fn finish_stream(
@@ -93,8 +101,8 @@ pub async fn list(
     started_after: Option<&str>,
     started_before: Option<&str>,
     reasoning_effort: Option<&str>,
-) -> Result<UsageResponse<UsageRecord>, AppError> {
-    let (items, total) = usage_dao::list(
+) -> Result<UsageResponse<UsageListItem>, AppError> {
+    let (records, total) = usage_dao::list(
         pool,
         offset.max(0),
         limit.clamp(1, 200),
@@ -107,6 +115,27 @@ pub async fn list(
         reasoning_effort,
     )
     .await?;
+    let account_ids = records
+        .iter()
+        .filter_map(|record| record.account_id.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let account_statuses =
+        crate::dao::account_dao::active_status_for_ids(pool, &account_ids).await?;
+    let items = records
+        .into_iter()
+        .map(|record| {
+            let account_active = record
+                .account_id
+                .as_ref()
+                .and_then(|id| account_statuses.get(id).copied());
+            UsageListItem {
+                record,
+                account_active,
+            }
+        })
+        .collect();
     let summary = summary(
         pool,
         account_name,
@@ -243,7 +272,7 @@ mod tests {
         .unwrap();
         assert_eq!(result.total, 2);
         assert_eq!(result.items.len(), 1);
-        assert_eq!(result.items[0].id, "4");
+        assert_eq!(result.items[0].record.id, "4");
         assert_eq!(result.summary.request_count, 2);
         assert_eq!(result.summary.total_tokens, 20);
     }

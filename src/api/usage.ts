@@ -7,6 +7,7 @@ export type UsageRecord = {
   ended_at?: string;
   account_id?: string;
   account_name?: string;
+  account_active?: boolean | null;
   account_type?: string;
   model?: string;
   endpoint?: string;
@@ -51,6 +52,10 @@ export const usageApi = {
   detail: (id: string) => get<UsageRecord>(`/api/usage/records/${id}`),
   cleanup: (days: number) => del<{ deleted: number }>(`/api/usage/records/expired?days=${days}`),
   statistics: () => get<Statistics>('/api/usage/statistics'),
+  cacheRateDistribution: (accountId: string, days?: number) =>
+    get<{ labels: string[]; counts: number[] }>(
+      `/api/usage/cache-distribution/${encodeURIComponent(accountId)}${days ? `?days=${days}` : ''}`,
+    ),
 };
 export type TokenSummary = {
   input_tokens: number;

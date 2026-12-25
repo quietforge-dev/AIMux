@@ -31,7 +31,28 @@ pub fn routes() -> Router<Arc<ServerState>> {
     Router::new()
         .route("/api/usage/records", get(list))
         .route("/api/usage/records/{id}", get(detail))
+        .route(
+            "/api/usage/cache-distribution/{account_id}",
+            get(cache_distribution),
+        )
         .route("/api/usage/records/expired", delete(cleanup))
+}
+
+async fn cache_distribution(
+    Extension(s): Extension<Arc<AppState>>,
+    Path(account_id): Path<String>,
+    Query(q): Query<CacheDistributionQuery>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let days = q.days.filter(|days| matches!(days, 7 | 15 | 30));
+    let counts = usage_service::cache_rate_distribution(&s.pool, &account_id, days).await?;
+    Ok(Json(serde_json::json!({
+        "labels": ["80%以下", "80%(含)-90%", "90%(含)-95%", "95%以上"],
+        "counts": counts
+    })))
+}
+#[derive(Deserialize, Default)]
+struct CacheDistributionQuery {
+    days: Option<i64>,
 }
 async fn list(
     Extension(s): Extension<Arc<AppState>>,

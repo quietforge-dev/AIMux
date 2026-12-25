@@ -147,6 +147,30 @@ pub async fn get(pool: &UserDb, id: &str) -> Result<Option<UsageRecord>, AppErro
             .await?,
     )
 }
+
+pub async fn cache_rate_distribution(
+    pool: &UserDb,
+    account_id: &str,
+    days: Option<i64>,
+) -> Result<[i64; 4], AppError> {
+    let query = sqlx::query_as::<_, (i64, i64, i64, i64)>(
+        "SELECT
+            COALESCE(SUM(CASE WHEN cache_rate < 0.80 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN cache_rate >= 0.80 AND cache_rate < 0.90 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN cache_rate >= 0.90 AND cache_rate < 0.95 THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN cache_rate >= 0.95 THEN 1 ELSE 0 END), 0)
+         FROM usage_records
+         WHERE user_id=? AND account_id=? AND stream=1 AND success=1 AND input_tokens > 6000
+           AND cache_rate IS NOT NULL AND cache_rate >= 0 AND cache_rate <= 1
+           AND (? IS NULL OR started_at >= datetime('now', '-' || ? || ' days'))",
+    )
+    .bind(pool.user_id())
+    .bind(account_id)
+    .bind(days)
+    .bind(days);
+    let row = query.fetch_one(pool.raw()).await?;
+    Ok([row.0, row.1, row.2, row.3])
+}
 pub async fn summary(
     pool: &UserDb,
     account_name: Option<&str>,
