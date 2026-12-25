@@ -20,10 +20,8 @@ body {
   align-items: center;
   margin-bottom: 16px;
 }
-.page-title {
-  font-size: 20px;
-  font-weight: 650;
-  margin: 0;
+.page-toolbar-end {
+  justify-content: flex-end;
 }
 .muted {
   color: #7b8494;

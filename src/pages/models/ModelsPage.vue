@@ -1,7 +1,6 @@
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <h2 class="page-title">模型维护</h2>
+    <div class="page-toolbar page-toolbar-end">
       <div class="model-actions">
         <el-select
           v-model="typeFilter"

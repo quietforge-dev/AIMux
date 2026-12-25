@@ -1,7 +1,6 @@
 <template>
   <div class="page">
-    <div class="page-toolbar">
-      <h2 class="page-title">使用记录</h2>
+    <div class="page-toolbar page-toolbar-end">
       <div class="usage-actions">
         <el-switch v-model="autoRefresh" active-text="自动刷新" aria-label="自动刷新" />
         <el-button @click="reset">重置</el-button>
