@@ -26,7 +26,22 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/usage/records", get(list))
         .route("/api/usage/records/{id}", get(detail))
+        .route(
+            "/api/usage/cache-distribution/{account_id}",
+            get(cache_distribution),
+        )
         .route("/api/usage/records/expired", delete(cleanup))
+}
+
+async fn cache_distribution(
+    State(s): State<Arc<AppState>>,
+    Path(account_id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let counts = usage_service::cache_rate_distribution(&s.pool, &account_id).await?;
+    Ok(Json(serde_json::json!({
+        "labels": ["80%以下", "80%(含)-90%", "90%(含)-95%", "95%以上"],
+        "counts": counts
+    })))
 }
 async fn list(
     State(s): State<Arc<AppState>>,

@@ -35,11 +35,15 @@
     >
       <el-table-column
         column-key="accountName"
-        prop="account_name"
         label="账号"
         :width="columnWidth('accountName')"
         min-width="110"
-      />
+      >
+        <template #default="{ row }">
+          <span>{{ row.account_name }}</span>
+          <CacheRateDistributionPopover :account-id="row.account_id" />
+        </template>
+      </el-table-column>
       <el-table-column
         column-key="accountType"
         prop="account_type"
@@ -111,6 +115,7 @@
 import { computed, onMounted, ref } from 'vue';
 import AccountRecentMetricsColumns from '../../components/accounts/AccountRecentMetricsColumns.vue';
 import CacheRateEstimateCell from '../../components/statistics/CacheRateEstimateCell.vue';
+import CacheRateDistributionPopover from '../../components/usage/CacheRateDistributionPopover.vue';
 import { usageApi, type Statistics, type TokenSummary } from '../../api/usage';
 import { formatMetricRate } from '../../utils/accountMetrics';
 import { formatToken } from '../../utils/token';

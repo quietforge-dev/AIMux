@@ -37,6 +37,13 @@ pub async fn create(
     Ok(metrics)
 }
 
+pub async fn cache_rate_distribution(
+    pool: &SqlitePool,
+    account_id: &str,
+) -> Result<[i64; 4], AppError> {
+    usage_dao::cache_rate_distribution(pool, account_id).await
+}
+
 pub async fn finish_stream(
     pool: &SqlitePool,
     id: &str,

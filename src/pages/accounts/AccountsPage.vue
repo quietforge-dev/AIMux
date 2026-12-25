@@ -42,13 +42,12 @@
       stripe
       @header-dragend="handleColumnResize"
     >
-      <el-table-column
-        column-key="name"
-        prop="name"
-        label="名称"
-        :width="columnWidth('name')"
-        min-width="108"
-      />
+      <el-table-column column-key="name" label="名称" :width="columnWidth('name')" min-width="108">
+        <template #default="{ row }">
+          <span class="account-name-cell">{{ row.name }}</span>
+          <CacheRateDistributionPopover :account-id="row.id" />
+        </template>
+      </el-table-column>
       <el-table-column
         column-key="apiKey"
         label="密钥"
@@ -242,6 +241,7 @@ import AccountSuperPrioritySwitch from '../../components/accounts/AccountSuperPr
 import ProviderLogo from '../../components/models/ProviderLogo.vue';
 import ProviderLabel from '../../components/models/ProviderLabel.vue';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
+import CacheRateDistributionPopover from '../../components/usage/CacheRateDistributionPopover.vue';
 
 const { tableKey, hasCustomWidths, columnWidth, handleColumnResize, resetColumnWidths } =
   useTableColumnWidths('accounts');

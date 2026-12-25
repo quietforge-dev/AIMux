@@ -50,6 +50,10 @@ export const usageApi = {
   detail: (id: string) => get<UsageRecord>(`/api/usage/records/${id}`),
   cleanup: (days: number) => del<{ deleted: number }>(`/api/usage/records/expired?days=${days}`),
   statistics: () => get<Statistics>('/api/usage/statistics'),
+  cacheRateDistribution: (accountId: string) =>
+    get<{ labels: string[]; counts: number[] }>(
+      `/api/usage/cache-distribution/${encodeURIComponent(accountId)}`,
+    ),
 };
 export type TokenSummary = {
   input_tokens: number;

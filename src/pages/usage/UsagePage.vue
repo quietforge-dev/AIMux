@@ -54,11 +54,15 @@
       </el-table-column>
       <el-table-column
         column-key="accountName"
-        prop="account_name"
         label="账号"
         :width="columnWidth('accountName')"
         min-width="94"
-      />
+      >
+        <template #default="{ row }">
+          <span>{{ row.account_name }}</span>
+          <CacheRateDistributionPopover :account-id="row.account_id" />
+        </template>
+      </el-table-column>
       <el-table-column
         column-key="accountType"
         prop="account_type"
@@ -180,6 +184,7 @@ import { usageApi, type UsageFilterState, type UsageRecord } from '../../api/usa
 import UsageCleanupDialog from '../../components/usage/UsageCleanupDialog.vue';
 import UsageDetailDialog from '../../components/usage/UsageDetailDialog.vue';
 import UsageFilter from '../../components/usage/UsageFilter.vue';
+import CacheRateDistributionPopover from '../../components/usage/CacheRateDistributionPopover.vue';
 import { formatThroughput, formatThroughputValue, formatToken } from '../../utils/token';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
 
