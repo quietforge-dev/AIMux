@@ -1,3 +1,4 @@
+use crate::model::usage_record::UsageRecord;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -12,6 +13,12 @@ pub struct UsageResponse<T> {
     pub items: Vec<T>,
     pub total: i64,
     pub summary: UsageSummary,
+}
+#[derive(Debug, Serialize)]
+pub struct UsageListItem {
+    #[serde(flatten)]
+    pub record: UsageRecord,
+    pub account_active: Option<bool>,
 }
 #[derive(Debug, Serialize)]
 pub struct TokenSummary {

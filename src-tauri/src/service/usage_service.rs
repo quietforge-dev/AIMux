@@ -4,7 +4,7 @@ use crate::{
     dao::usage_dao,
     error::AppError,
     model::usage_record::UsageRecord,
-    schema::usage_schema::{UsageResponse, UsageSummary},
+    schema::usage_schema::{UsageListItem, UsageResponse, UsageSummary},
     utils::time::utc_days_ago_string,
 };
 use sqlx::SqlitePool;
@@ -100,8 +100,8 @@ pub async fn list(
     success: Option<bool>,
     started_after: Option<&str>,
     started_before: Option<&str>,
-) -> Result<UsageResponse<UsageRecord>, AppError> {
-    let (items, total) = usage_dao::list(
+) -> Result<UsageResponse<UsageListItem>, AppError> {
+    let (records, total) = usage_dao::list(
         pool,
         offset.max(0),
         limit.clamp(1, 200),
@@ -113,6 +113,27 @@ pub async fn list(
         started_before,
     )
     .await?;
+    let account_ids = records
+        .iter()
+        .filter_map(|record| record.account_id.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let account_statuses =
+        crate::dao::account_dao::active_status_for_ids(pool, &account_ids).await?;
+    let items = records
+        .into_iter()
+        .map(|record| {
+            let account_active = record
+                .account_id
+                .as_ref()
+                .and_then(|id| account_statuses.get(id).copied());
+            UsageListItem {
+                record,
+                account_active,
+            }
+        })
+        .collect();
     let summary = summary(
         pool,
         account_name,

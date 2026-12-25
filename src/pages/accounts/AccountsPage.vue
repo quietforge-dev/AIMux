@@ -81,9 +81,13 @@
         :width="columnWidth('status', 74)"
       >
         <template #default="{ row }">
-          <el-button link :type="row.status === 'active' ? 'success' : 'info'" @click="toggle(row)">
-            {{ statusLabel(row) }}
-          </el-button>
+          <AccountStatusAction
+            :account-id="row.id"
+            :account-name="row.name"
+            :status="row.status"
+            :disabled-until="row.disabled_until"
+            @changed="load"
+          />
         </template>
       </el-table-column>
       <el-table-column column-key="provider" label="供应商" :width="columnWidth('provider', 116)">
@@ -173,26 +177,6 @@
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="disableDialog" title="禁用账号" width="420px" destroy-on-close>
-      <el-form label-width="90px">
-        <el-form-item label="禁用时长">
-          <el-select v-model="disableDuration" style="width: 100%">
-            <el-option label="永久禁用" value="permanent" />
-            <el-option label="1 小时" value="1" />
-            <el-option label="3 小时" value="3" />
-            <el-option label="12 小时" value="12" />
-            <el-option label="1 天" value="24" />
-            <el-option label="3 天" value="72" />
-            <el-option label="7 天" value="168" />
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="disableDialog = false">取消</el-button>
-        <el-button type="primary" :loading="statusSaving" @click="confirmDisable">确定</el-button>
-      </template>
-    </el-dialog>
-
     <AccountFormDialog
       v-model="dialog"
       :account="editingAccount"
@@ -242,6 +226,7 @@ import ProviderLogo from '../../components/models/ProviderLogo.vue';
 import ProviderLabel from '../../components/models/ProviderLabel.vue';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
 import CacheRateDistributionPopover from '../../components/usage/CacheRateDistributionPopover.vue';
+import AccountStatusAction from '../../components/accounts/AccountStatusAction.vue';
 
 const { tableKey, hasCustomWidths, columnWidth, handleColumnResize, resetColumnWidths } =
   useTableColumnWidths('accounts');
@@ -256,10 +241,6 @@ const testAccount = ref<Account>();
 const statusFilter = ref<'all' | Account['status']>('active');
 const nameFilter = ref('');
 const typeFilter = ref<Account['type']>();
-const disableDialog = ref(false);
-const disableDuration = ref<'permanent' | '1' | '3' | '12' | '24' | '72' | '168'>('24');
-const statusSaving = ref(false);
-const disablingAccount = ref<Account>();
 const modelProviders = computed(
   () =>
     new Map<string, string>(
@@ -467,51 +448,6 @@ const save = async (payload: Record<string, unknown>) => {
   } catch (error) {
     ElMessage.error(String(error));
   }
-};
-
-const toggle = async (row: Account) => {
-  if (row.status === 'active') {
-    disablingAccount.value = row;
-    disableDuration.value = '24';
-    disableDialog.value = true;
-    return;
-  }
-  try {
-    statusSaving.value = true;
-    await accountsApi.setStatus(row.id, 'active');
-    await load();
-    ElMessage.success('账号已启用');
-  } finally {
-    statusSaving.value = false;
-  }
-};
-
-const confirmDisable = async () => {
-  const row = disablingAccount.value;
-  if (!row) return;
-  try {
-    statusSaving.value = true;
-    const duration =
-      disableDuration.value === 'permanent'
-        ? undefined
-        : (Number(disableDuration.value) as 1 | 3 | 12 | 24 | 72 | 168);
-    await accountsApi.setStatus(row.id, 'disabled', duration);
-    disableDialog.value = false;
-    await load();
-    const durationLabel =
-      duration && duration >= 24 ? `${duration / 24} 天` : duration ? `${duration} 小时` : '';
-    ElMessage.success(duration ? `账号已禁用 ${durationLabel}` : '账号已永久禁用');
-  } catch (error) {
-    ElMessage.error(String(error));
-  } finally {
-    statusSaving.value = false;
-  }
-};
-
-const statusLabel = (row: Account) => {
-  if (row.status === 'active') return '启用';
-  if (row.disabled_until) return `禁用至 ${new Date(row.disabled_until).toLocaleString()}`;
-  return '永久禁用';
 };
 
 const priority = async (row: Account) => {

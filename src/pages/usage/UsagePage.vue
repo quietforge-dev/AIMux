@@ -36,6 +36,7 @@
 
     <el-table
       :key="tableKey"
+      row-key="id"
       :data="items"
       v-loading="loading"
       border
@@ -154,11 +155,20 @@
       <el-table-column
         column-key="actions"
         label="操作"
-        :width="columnWidth('actions', 50)"
+        :width="columnWidth('actions', 120)"
+        min-width="120"
         fixed="right"
       >
         <template #default="{ row }">
           <el-button link type="primary" @click="showDetail(row.id)">详情</el-button>
+          <AccountStatusAction
+            v-if="row.account_id && row.account_active"
+            :account-id="row.account_id"
+            :account-name="row.account_name || '账号'"
+            status="active"
+            mode="disable"
+            @changed="load"
+          />
         </template>
       </el-table-column>
     </el-table>
@@ -185,6 +195,7 @@ import UsageCleanupDialog from '../../components/usage/UsageCleanupDialog.vue';
 import UsageDetailDialog from '../../components/usage/UsageDetailDialog.vue';
 import UsageFilter from '../../components/usage/UsageFilter.vue';
 import CacheRateDistributionPopover from '../../components/usage/CacheRateDistributionPopover.vue';
+import AccountStatusAction from '../../components/accounts/AccountStatusAction.vue';
 import { formatThroughput, formatThroughputValue, formatToken } from '../../utils/token';
 import { useTableColumnWidths } from '../../composables/useTableColumnWidths';
 

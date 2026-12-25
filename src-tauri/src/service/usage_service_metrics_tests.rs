@@ -21,6 +21,7 @@ async fn usage_records_filter_by_partial_account_name_and_escape_like_wildcards(
     assert_eq!(matches.total, 2);
     assert_eq!(matches.summary.request_count, 2);
     assert!(matches.items.iter().all(|item| item
+        .record
         .account_name
         .as_deref()
         .unwrap()
@@ -30,7 +31,7 @@ async fn usage_records_filter_by_partial_account_name_and_escape_like_wildcards(
         .await
         .unwrap();
     assert_eq!(literal_percent.total, 1);
-    assert_eq!(literal_percent.items[0].id, "literal-percent");
+    assert_eq!(literal_percent.items[0].record.id, "literal-percent");
 }
 
 #[tokio::test]
@@ -66,6 +67,51 @@ async fn account_snapshots_average_saved_metrics_without_recalculating() {
     assert_eq!(saved.recent_200_avg_throughput, Some(12.0));
     assert!((saved.recent_200_avg_cache_rate.unwrap() - 0.3).abs() < 1e-12);
     assert_eq!(saved.recent_200_request_count, 2);
+}
+
+#[tokio::test]
+async fn usage_list_reports_current_account_enabled_state_for_disable_action() {
+    let pool = pool().await;
+    let account = crate::dao::account_dao::create(
+        &pool,
+        serde_json::from_value(json!({
+            "name":"status-account", "type":"openai", "base_url":"https://example.invalid", "api_key":"fake-status-key"
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let mut usage = record("status-row", true, Some("2026-11-30T02:00:00Z"), true);
+    usage.account_id = Some(account.id.clone());
+    usage.account_name = Some(account.name.clone());
+    create(&pool, usage, &Default::default()).await.unwrap();
+
+    let enabled = list(&pool, 0, 20, None, None, None, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(enabled.items[0].account_active, Some(true));
+
+    crate::dao::account_dao::set_status(&pool, &account.id, "disabled", None)
+        .await
+        .unwrap();
+    let disabled = list(&pool, 0, 20, None, None, None, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(disabled.items[0].account_active, Some(false));
+
+    crate::dao::account_dao::set_status(&pool, &account.id, "disabled", Some(1))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE accounts SET disabled_until=? WHERE id=?")
+        .bind(crate::utils::time::unix_now_millis() - 1)
+        .bind(&account.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let expired = list(&pool, 0, 20, None, None, None, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(expired.items[0].account_active, Some(true));
 }
 
 async fn pool() -> SqlitePool {
@@ -168,8 +214,9 @@ async fn persists_nonstream_stream_failures_and_reads_metrics_without_recalculat
         response
             .items
             .iter()
-            .find(|r| r.id == "nonstream")
+            .find(|r| r.record.id == "nonstream")
             .unwrap()
+            .record
             .throughput,
         Some(7.0)
     );

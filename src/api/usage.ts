@@ -7,6 +7,7 @@ export type UsageRecord = {
   ended_at?: string;
   account_id?: string;
   account_name?: string;
+  account_active?: boolean | null;
   account_type?: string;
   model?: string;
   endpoint?: string;

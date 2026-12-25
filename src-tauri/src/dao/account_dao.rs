@@ -66,6 +66,27 @@ pub async fn list(
     Ok((accounts, total_query.fetch_one(pool).await?))
 }
 
+pub async fn active_status_for_ids(
+    pool: &SqlitePool,
+    ids: &[String],
+) -> Result<std::collections::HashMap<String, bool>, AppError> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let placeholders = std::iter::repeat_n("?", ids.len())
+        .collect::<Vec<_>>()
+        .join(",");
+    let sql = format!(
+        "SELECT id, (status='active' OR (status='disabled' AND disabled_until IS NOT NULL AND disabled_until <= ?)) AS active FROM accounts WHERE id IN ({placeholders})"
+    );
+    let mut query =
+        sqlx::query_as::<_, (String, bool)>(&sql).bind(crate::utils::time::unix_now_millis());
+    for id in ids {
+        query = query.bind(id);
+    }
+    Ok(query.fetch_all(pool).await?.into_iter().collect())
+}
+
 pub async fn pick_one(
     pool: &SqlitePool,
     model: Option<&str>,
